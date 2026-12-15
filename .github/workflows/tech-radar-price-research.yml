@@ -87,7 +87,7 @@ jobs:
                   return date.replace(year=date.year+n,day=28)
           def date_str(d):
               return d.strftime("%Y%m%d")
-          def get_prices(code, start, end):
+          def get_prices(code, start, end, expected=None):
               result={}
               for y in range(start.year,end.year+1):
                   a=max(start,dt.date(y,1,1))
@@ -103,6 +103,28 @@ jobs:
                       if date in result and result[date]!=(o,c):
                           raise ValueError("duplicate conflicting prices")
                       result[date]=(o,c)
+              if expected:
+                  missing=[d for d in expected if d not in result]
+                  if missing:
+                      write(code+" 初次缺失交易日："+str(len(missing))+"；样例："+", ".join(missing[:8]))
+                      months=sorted({d[:6] for d in missing})
+                      for month in months:
+                          a=max(start,dt.date(int(month[:4]),int(month[4:]),1))
+                          nxt=(dt.date(a.year,a.month,1)+dt.timedelta(days=32)).replace(day=1)
+                          b=min(end,nxt-dt.timedelta(days=1))
+                          rows=api("index_daily",{"ts_code":code,"start_date":date_str(a),"end_date":date_str(b)},"ts_code,trade_date,open,close")
+                          for r in rows:
+                              date=str(r["trade_date"])
+                              if str(r["ts_code"])!=code or not date_str(a)<=date<=date_str(b):
+                                  raise ValueError("unexpected repair symbol/date")
+                              o,c=float(r["open"]),float(r["close"])
+                              if not (math.isfinite(o) and math.isfinite(c) and o>0 and c>0):
+                                  raise ValueError("invalid repair prices")
+                              if date in result and result[date]!=(o,c):
+                                  raise ValueError("conflicting repair prices")
+                              result[date]=(o,c)
+                      remaining=[d for d in expected if d not in result]
+                      write(code+" 补查后缺失交易日："+str(len(remaining))+"；样例："+", ".join(remaining[:8]))
               return result
           def dd(values):
               return values[-1]/max(values)-1
@@ -166,7 +188,7 @@ jobs:
                       "win_rate":sum(t["return"]>0 for t in completed)/len(completed) if completed else None,
                       "open_position":bool(units)}
           def main():
-              write("# 科技雷达 · 日频价格研究 P0.1")
+              write("# 科技雷达 · 日频价格研究 P0.1（补查与连续区间校验）")
               if not TOKEN:
                   raise SystemExit("Missing TUSHARE_TOKEN / STOCK_API_TOKEN")
               now=dt.datetime.now(ZoneInfo("Asia/Shanghai"))
@@ -179,9 +201,24 @@ jobs:
                   raise RuntimeError("Historical trading calendar coverage insufficient")
               latest=calendar[-1]
               write("交易日："+latest+"；请求五年起点："+date_str(requested)+"；北京时间："+now.isoformat(timespec="seconds"))
-              benchmark=get_prices("000300.SH",warm,end)
-              if any(d not in benchmark for d in calendar):
-                  raise RuntimeError("Benchmark has missing sessions, including possible EOD data delay; stop rather than fill gaps.")
+              benchmark=get_prices("000300.SH",warm,end,calendar)
+              missing=[d for d in calendar if d not in benchmark]
+              if missing:
+                  # Never skip an internal missing session. Use only a contiguous verified suffix,
+                  # explicitly label a shortened sample, and do not claim a complete five-year test.
+                  last_available=max((i for i,d in enumerate(calendar) if d in benchmark),default=-1)
+                  if last_available<0:
+                      raise RuntimeError("No benchmark dates")
+                  if last_available<len(calendar)-1:
+                      write("最新基准未入库；改用最近可核实日期："+calendar[last_available])
+                  stop=last_available+1
+                  gap=max((i for i in range(stop) if calendar[i] not in benchmark),default=-1)
+                  calendar=calendar[gap+1:stop]
+                  if len(calendar)<61:
+                      raise RuntimeError("Benchmark contiguous history shorter than 61 sessions")
+                  latest=calendar[-1]
+                  write("基准连续可验证区间："+calendar[0]+"～"+latest+"；原请求存在缺口，不宣称完整五年。")
+                  end=dt.datetime.strptime(latest,"%Y%m%d").date()
               write("## 日频行情研究（非V1/V2完整评分）")
               write("| 指数 | 交易日 | 当日涨跌 | 20日高点回撤 | 60日高点回撤 | 250日高点回撤 | RSI14简单口径 | 20日相对沪深300 | MA20上方 | 价格实验信号 |")
               write("|---|---|---:|---:|---:|---:|---:|---:|---|---|")
@@ -191,6 +228,11 @@ jobs:
                   name=NAMES[code]
                   try:
                       prices=get_prices(code,warm,end)
+                      first_available=min((d for d in calendar if d in prices),default=None)
+                      if first_available:
+                          expected=[d for d in calendar if d>=first_available]
+                          if any(d not in prices for d in expected):
+                              prices=get_prices(code,warm,end,expected)
                       dates=[d for d in calendar if d in prices]
                       if len(dates)<61 or dates[-1]!=latest:
                           raise ValueError("latest data or minimum history missing")
