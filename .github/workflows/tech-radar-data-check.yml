@@ -153,6 +153,15 @@ jobs:
               probe("index_dailybasic "+code,"index_dailybasic",{"ts_code":code,"start_date":start,"end_date":latest},"ts_code,trade_date,pe,pe_ttm,pb")
           for offset in (0,10):
               probe("daily 分页 "+str(offset),"daily",{"trade_date":latest,"limit":10,"offset":offset},"ts_code,trade_date")
+          for code in ["931688.CSI","931494.CSI","H30590.CSI","H30184.CSI","931160.CSI","000300.SH"]:
+              fields="ts_code,trade_date,open,high,low,close,pre_close,pct_chg"
+              cols,rs=probe(code+" OHLC","index_daily",{"ts_code":code,"start_date":"20150101","end_date":latest},fields)
+              if rs:
+                  for k in ["open","high","low","close","pre_close"]:
+                      good=sorted(r[cols.index("trade_date")] for r in rs if r[cols.index(k)] and float(r[cols.index(k)])>0)
+                      write(code+" "+k+" 有效数量 "+str(len(good))+" 首日 "+(str(good[0]) if good else "—"))
+          probe("000300.SH 单日缺口","index_daily",{"ts_code":"000300.SH","trade_date":"20210511"},"ts_code,trade_date,open,close")
+          probe("margin_detail 前一日","margin_detail",{"trade_date":recent[-2]},"trade_date,ts_code,rzye,rqye")
           write("")
           write(f"通过非空样本检查：{sum(results.values())}/{len(results)}。空结果不等于无权限；一次非空也不等于全历史覆盖。")
           write("本次仅验收接口和抽样日期，不公开原始数据，不声称已完成评分或回测。需验证限额、分页、字段完整性和数据授权后再建设历史库。")
