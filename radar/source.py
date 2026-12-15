@@ -48,7 +48,7 @@ def day(s,n=0):
     return (dt.datetime.strptime(s,DATE)+dt.timedelta(days=n)).strftime(DATE)
 
 def query(name,params,fields):
-    return api_call(name,params,fields,delay=1.65)
+    return api_call(name,params,fields,delay=2.1)
 
 def calendar(end):
     cal={}
@@ -108,7 +108,7 @@ def daily(db,code,cal):
     missing=[d for d in expected if d not in history]
     if size and missing:
         months=sorted({d[:6] for d in missing},reverse=True)
-        for month in months[:12]:
+        for month in months[:3]:
             batch=[d for d in expected if d.startswith(month)]
             fetch(batch[0],batch[-1])
     gaps=[d for d in expected if d not in history]
@@ -167,7 +167,7 @@ def refresh(db):
             if code==BENCH:
                 raise
             continue
-        for fn in (valuation,weights):
+        for fn in ((valuation,) if os.getenv("GITHUB_EVENT_NAME")=="push" and not db.get("weights") else (valuation,weights)):
             if code==BENCH and fn==weights:
                 continue
             try:

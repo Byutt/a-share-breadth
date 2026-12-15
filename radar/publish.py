@@ -1,0 +1,130 @@
+"""Generate explicitly selected research aggregates. Never export the input cache."""
+import datetime as dt
+import os, json, hashlib
+from pathlib import Path
+from statistics import mean
+from radar.source import CN, UNIVERSE, BENCH, day, open_cache, refresh, save_cache
+from radar.backtest import simulate, snapshot, rank, validation, outcomes, dip
+from radar.panel import constituents, breadth, consensus, fill
+from radar.models import VERSION, WEIGHTS, EXPERIMENTS, factors
+
+ROOT=Path("data")
+OUT=ROOT/"radar.json"
+
+def sector(db,code,first):
+    name,live=UNIVERSE[code]
+    cal=db["cal"]
+    latest=cal[-1]
+    p=db.get("prices",{}).get(code,{})
+    bench=db["prices"][BENCH]
+    issues=db["issues"]
+    if code not in issues or latest not in p or latest not in bench:
+        return dict(name=name,code=code,live=live,error="行情缺失或尚未更新")
+    cuts=set(issues[code]["breaks"]+issues[BENCH]["breaks"])
+    dates=[]
+    for d in reversed(cal):
+        if d<live or d not in p or d not in bench:
+            break
+        dates.append(d)
+        if d in cuts:
+            break
+    dates.reverse()
+    if len(dates)<121:
+        return dict(name=name,code=code,live=live,error="连续历史少于121日",sessions=len(dates))
+    o=[p[d][0] for d in dates]
+    c=[p[d][1] for d in dates]
+    b=[bench[d][1] for d in dates]
+    bo=[bench[d][0] for d in dates]
+    i=len(dates)-1
+    start=next(k for k,d in enumerate(dates) if k>=60 and d>=first)
+    val=db.get("basic",{}).get(code,{})
+    pe=[rank(dates,val,j,3,1) for j in range(len(dates))]
+    snap=snapshot(c,b,i)
+    snap.update(pe3=pe[-1],pb3=rank(dates,val,i,3,2),pe5=rank(dates,val,i,5,1),pb5=rank(dates,val,i,5,2))
+    t,w=constituents(db,code,latest)
+    br=breadth(db,latest,w)
+    prev=breadth(db,dates[-6],constituents(db,code,dates[-6])[1])
+    if "ma20" in br and "ma20" in prev:
+        br["delta5"]=br["ma20"]-prev["ma20"]
+    if "equal" in br:
+        br["gap"]=br["equal"]-(c[-1]/c[-2]-1)
+    earn=consensus(db,latest,w)
+    research=factors(snap,br,earn)
+    tests={key:simulate(dates,o,c,b,start,key,pe) for key in ("P0.1","hold","dca","MA60","PE","V1","V2")}
+    tests["CSI300"]=simulate(dates,bo,b,b,start,"hold")
+    for v in tests.values():
+        if v:
+            v["excess"]=v["total"]-tests["CSI300"]["total"]
+    old=simulate(dates,o,c,b,60,"P0.1")
+    sensitivity=[]
+    for fee,h in ((.0005,120),(.002,120),(.001,60),(.001,240)):
+        s=simulate(dates,o,c,b,start,"P0.1",cost=fee,hold=h)
+        sensitivity.append([fee,h,s["total"],s["drawdown"]])
+    marks=[outcomes(dates,o,c,b,dates.index(d),bo) for d in ("20240924","20250407") if d in dates and dates.index(d)>=60]
+    events=[]
+    last=-100
+    for j in range(start,len(dates)):
+        if dip(c,b,j) and j-last>=20:
+            events.append(outcomes(dates,o,c,b,j,bo))
+            last=j
+    hist=db.get("weights",{}).get(code,{})
+    return dict(name=name,code=code,live=live,fromDate=dates[0],start=dates[start],end=latest,
+                sessions=len(dates)-start,full=dates[start]==next(d for d in cal if d>=first),
+                gaps=len(issues[code]["gaps"]),breaks=len(issues[code]["breaks"]),
+                valuationDays=len(val),weightDates=len(hist),weightFrom=min(hist,default=None),weightAsOf=t,members=len(w),
+                price=snap,breadth=br,earnings=earn,**research,tests=tests,
+                historyTest=dict(start=dates[60],net=old["total"],dd=old["drawdown"],entries=old["entries"]),
+                folds=validation(dates,o,c,b,start),sensitivity=sensitivity,events=events,anchors=marks,
+                percentiles=[[dates[k],round(pe[k],4) if pe[k]!=None else None] for k in range(start,len(dates),5)])
+
+def dump(path,v):
+    def fmt(x):
+        if isinstance(x,float):
+            return round(x,6)
+        if isinstance(x,dict):
+            return {k:fmt(n) for k,n in x.items()}
+        if isinstance(x,(list,tuple)):
+            return [fmt(n) for n in x]
+        return x
+    path.write_text(json.dumps(fmt(v),ensure_ascii=False,separators=(",",":"),allow_nan=False)+"\n")
+
+def generate(db):
+    d=db["cal"][-1]
+    first=str(int(d[:4])-5)+d[4:]
+    now=dt.datetime.now(CN).isoformat(timespec="seconds")
+    sectors=[]
+    for code in list(UNIVERSE)[1:]:
+        s=sector(db,code,first)
+        print(code,s.get("error") or [s["start"],s["sessions"],s["tests"]["P0.1"]["total"],s["tests"]["P0.1"]["entries"],s["weightDates"],s["valuationDays"],s["earnings"]["count"]],flush=True)
+        sectors.append(s)
+    valid=[s for s in sectors if "tests" in s]
+    if not valid or not all("tests" in s for s in sectors[:3]):
+        raise RuntimeError("Core series invalid, withholding publication")
+    history=ROOT/"radar-days.json"
+    ledger=json.loads(history.read_text()) if history.exists() else {}
+    if ledger and max(ledger)>d:
+        raise RuntimeError("Refuse rollback")
+    ledger[d]=dict(version=VERSION,observed=now,rows={s["code"]:{k:s[k] for k in
+        ("models","risk","value","timing","breadth","earnings","dimensions")} for s in valid})
+    dump(history,ledger)
+    for s in valid:
+        dump(ROOT/("study-"+s["code"]+".json"),{k:s.pop(k) for k in ("tests","folds","sensitivity","events","anchors","percentiles","historyTest")})
+    dump(OUT,dict(schema=1,asof=d,generated=now,source="Tushare relay",version=VERSION,benchmark=BENCH,
+                  commit=os.getenv("GITHUB_SHA"),weights=WEIGHTS,experiments=EXPERIMENTS,
+                  marketDays=len(db.get("market",{})),forecastThrough=db.get("through"),sectors=sectors,
+                  breadthDate=latest_breadth()))
+    print("Published aggregates",len(valid),d)
+
+def latest_breadth():
+    path=ROOT/"history.json"
+    return max((r["trade_date"] for r in json.loads(path.read_text())["records"]),default=None) if path.exists() else None
+
+if __name__=="__main__":
+    db=open_cache()
+    now=dt.datetime.now(CN)
+    bound=(now.date()-dt.timedelta(days=int(now.hour<17))).strftime("%Y%m%d")
+    if not db.get("cal") or db["cal"][-1]!=bound or os.getenv("GITHUB_EVENT_NAME")!="push":
+        refresh(db)
+    if os.getenv("GITHUB_EVENT_NAME")!="push":
+        fill(db,20)
+    generate(db)
