@@ -4,10 +4,10 @@ import argparse
 import datetime as dt
 import json
 import os
-import random
+from relay import api_call, URL, token
 import re
 import sys
-import time
+import math
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -16,40 +16,8 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "data" / "history.json"
-TOKEN = os.getenv("STOCK_API_TOKEN", "").strip()
-URL = os.getenv("STOCK_API_URL", "https://tus.sxdata.top/tu_share/").strip()
-WAIT = float(os.getenv("STOCK_API_WAIT_SECONDS", "2"))
 CN = ZoneInfo("Asia/Shanghai")
 CODE_RE = re.compile(r"^\d{6}\.(SH|SZ|BJ)$")
-
-
-def api_call(name, params, fields=""):
-    payload = json.dumps({"api_name": name, "token": TOKEN,
-                          "params": params, "fields": fields}).encode("utf-8")
-    last_error = None
-    for attempt in range(4):
-        try:
-            request = urllib.request.Request(
-                URL, data=payload, method="POST",
-                headers={"Content-Type": "application/json", "User-Agent": "BreadthLab/1.0"})
-            with urllib.request.urlopen(request, timeout=60) as response:
-                data = json.load(response)
-            if str(data.get("code")) != "0":
-                raise ValueError("API %s: code=%s msg=%s" % (name, data.get("code"), data.get("msg")))
-            result = data.get("data") or {}
-            cols = result.get("fields") or []
-            rows = result.get("items") or []
-            if not isinstance(cols, list) or not isinstance(rows, list):
-                raise ValueError("invalid Tushare response fields/items")
-            time.sleep(WAIT)
-            return [dict(zip(cols, row)) for row in rows]
-        except (OSError, ValueError, urllib.error.URLError) as exc:
-            last_error = exc
-            if attempt < 3:
-                delay = min(30, 3 * (2 ** attempt)) + random.random()
-                print("%s failed, retry in %.1fs: %s" % (name, delay, type(exc).__name__), file=sys.stderr)
-                time.sleep(delay)
-    raise RuntimeError("%s request failed after 4 attempts: %s" % (name, type(last_error).__name__))
 
 
 def trading_dates(number):
@@ -93,7 +61,7 @@ def aggregate(date, rows):
             volume, amount = float(item["vol"]), float(item["amount"])
         except (KeyError, ValueError, TypeError):
             continue
-        if min(close, prior) <= 0 or min(volume, amount) < 0:
+        if not all(map(math.isfinite,(close, prior, volume, amount))) or min(close, prior) <= 0 or min(volume, amount) < 0:
             continue
         seen.add(code)
         direction = "up" if close > prior + 1e-7 else "down" if close < prior - 1e-7 else "flat"
@@ -124,10 +92,7 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.days <= 250:
         parser.error("--days must be within 1..250")
-    if not TOKEN:
-        raise SystemExit("STOCK_API_TOKEN missing. Configure the repository secret before collecting data.")
-    if urllib.parse.urlsplit(URL).scheme != "https":
-        raise SystemExit("STOCK_API_URL must use HTTPS to protect the API token.")
+    token()
     dates = trading_dates(args.days)
     now = dt.datetime.now(CN)
     if args.days == 1 and dates[-1] == now.strftime("%Y%m%d") and now.hour < 17:
@@ -142,6 +107,8 @@ def main():
             print("[%s/%s] Downloading %s" % (index, len(dates), date), flush=True)
             rows = api_call("daily", {"trade_date": date},
                             "ts_code,trade_date,close,pre_close,vol,amount")
+            if len(rows)>=6000:
+                raise ValueError("daily at page limit")
             stats = aggregate(date, rows)
             if stats["total"] < 3000:
                 raise ValueError("%s: only %s valid shares; refusing incomplete data" % (date, stats["total"]))

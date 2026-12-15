@@ -3,6 +3,7 @@ name: 更新A股市场宽度并发布网站
 on:
   push:
     branches: [main]
+    paths-ignore: ['radar/**', 'tests/**', 'docs/**', '.github/workflows/tech-radar-*.yml', '.github/workflows/radar-cache.yml']
   workflow_dispatch:
     inputs:
       days:
@@ -36,6 +37,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0
 
       - name: Python
         uses: actions/setup-python@v5
@@ -61,16 +63,27 @@ jobs:
           git add data/history.json
           if ! git diff --cached --quiet; then
             git commit -m "data: update daily A-share breadth"
-            git push
+            for i in 1 2 3; do
+              git fetch origin main
+              git rebase origin/main
+              git push origin HEAD:main && break
+              if [ "$i" = 3 ]; then exit 1; fi
+              sleep 5
+            done
           fi
 
+      - name: Stage public files only
+        run: |
+          mkdir -p _site/data
+          cp *.html *.css *.js _site/
+          cp data/*.json _site/data/
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
       - name: Upload static site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: '_site'
 
       - name: Deploy GitHub Pages
         id: deployment
