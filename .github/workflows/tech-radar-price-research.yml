@@ -3,14 +3,14 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/tech-radar-price-research.yml', 'radar/**', 'tests/**']
+    paths: ['.github/workflows/tech-radar-price-research.yml', 'radar/**.py', 'tests/test_*.py']
   schedule:
     - cron: '10 9 * * 1-5'
     - cron: '35 10 * * 1-5'
 permissions:
   contents: write
 concurrency:
-  group: tech-radar-price-research
+  group: radar-encrypted-cache
   cancel-in-progress: false
 jobs:
   research:
@@ -35,7 +35,7 @@ jobs:
         env:
           TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
       - uses: actions/cache/save@v4
-        if: github.event_name != 'push' 
+        if: success()
         with:
           path: .private/market.bin
           key: radar-v1-${{ github.run_id }}-${{ github.run_attempt }}
@@ -44,7 +44,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/radar.json data/radar-days.json data/study-*.json
+          git add data/latest.md data/radar-review.json data/radar.json data/radar-days.json data/study-*.json
           if ! git diff --cached --quiet; then
             git commit -m "data: refresh public tech research aggregates"
             for i in 1 2 3; do

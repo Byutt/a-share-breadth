@@ -3,7 +3,7 @@ import datetime as dt
 import os, json, hashlib
 from pathlib import Path
 from statistics import mean
-from radar.source import CN, UNIVERSE, BENCH, day, open_cache, refresh, save_cache
+from radar.source import daily,CN, UNIVERSE, BENCH, day, open_cache, refresh, save_cache
 from radar.backtest import simulate, snapshot, rank, validation, outcomes, dip
 from radar.panel import constituents, breadth, consensus, fill
 from radar.models import VERSION, WEIGHTS, EXPERIMENTS, factors
@@ -38,9 +38,11 @@ def sector(db,code,first):
     i=len(dates)-1
     start=next(k for k,d in enumerate(dates) if k>=60 and d>=first)
     val=db.get("basic",{}).get(code,{})
-    pe=[rank(dates,val,j,3,1) for j in range(len(dates))]
+    vdays=[t for t in cal if t>=live]
+    offset=len(vdays)-len(dates)
+    pe=[rank(vdays,val,j+offset,3,1) for j in range(len(dates))]
     snap=snapshot(c,b,i)
-    snap.update(pe3=pe[-1],pb3=rank(dates,val,i,3,2),pe5=rank(dates,val,i,5,1),pb5=rank(dates,val,i,5,2))
+    snap.update(pe3=pe[-1],pb3=rank(vdays,val,i+offset,3,2),pe5=rank(vdays,val,i+offset,5,1),pb5=rank(vdays,val,i+offset,5,2))
     t,w=constituents(db,code,latest)
     br=breadth(db,latest,w)
     prev=breadth(db,dates[-6],constituents(db,code,dates[-6])[1])
@@ -50,11 +52,24 @@ def sector(db,code,first):
         br["gap"]=br["equal"]-(c[-1]/c[-2]-1)
     earn=consensus(db,latest,w)
     research=factors(snap,br,earn)
+    only=any(v is None for v in o[start:])
+    if only:
+        return dict(name=name,code=code,live=live,fromDate=dates[0],start=dates[start],end=latest,
+                    sessions=len(dates)-start,full=False,gaps=len(issues[code]["gaps"]),
+                    breaks=len(issues[code]["breaks"]),valuationDays=len(val),
+                    weightDates=len(db.get("weights",{}).get(code,{})),weightAsOf=t,members=len(w),
+                    price=snap,breadth=br,earnings=earn,**research,
+                    unavailable="仅有收盘数据，不能模拟次日开盘交易")
     tests={key:simulate(dates,o,c,b,start,key,pe) for key in ("P0.1","hold","dca","MA60","PE","V1","V2")}
+    if not tests["PE"] and pe[-1]!=None:
+        k=max(start,max((j+2 for j in range(start-1,i) if pe[j] is None),default=start))
+        if len(dates)-k>=60:
+            tests["PE"]=simulate(dates,o,c,b,k,"PE",pe)
+            tests["PE"]["start"]=dates[k]
     tests["CSI300"]=simulate(dates,bo,b,b,start,"hold")
     for v in tests.values():
         if v:
-            v["excess"]=v["total"]-tests["CSI300"]["total"]
+            v["excess"]=v["total"]-(tests["CSI300"]["total"] if not v.get("start") else simulate(dates,bo,b,b,dates.index(v["start"]),"hold")["total"])
     old=simulate(dates,o,c,b,60,"P0.1")
     sensitivity=[]
     for fee,h in ((.0005,120),(.002,120),(.001,60),(.001,240)):
@@ -95,9 +110,9 @@ def generate(db):
     sectors=[]
     for code in list(UNIVERSE)[1:]:
         s=sector(db,code,first)
-        print(code,s.get("error") or [s["start"],s["sessions"],s["tests"]["P0.1"]["total"],s["tests"]["P0.1"]["entries"],s["weightDates"],s["valuationDays"],s["earnings"]["count"]],flush=True)
+        print(code,s.get("error") or s.get("unavailable") or [s["start"],s["sessions"],s["tests"]["P0.1"]["total"],s["tests"]["P0.1"]["entries"],s["weightDates"],s["valuationDays"],s["earnings"]["count"]],flush=True)
         sectors.append(s)
-    valid=[s for s in sectors if "tests" in s]
+    valid=[s for s in sectors if "price" in s]
     if not valid or not all("tests" in s for s in sectors[:3]):
         raise RuntimeError("Core series invalid, withholding publication")
     history=ROOT/"radar-days.json"
@@ -106,8 +121,14 @@ def generate(db):
         raise RuntimeError("Refuse rollback")
     ledger[d]=dict(version=VERSION,observed=now,rows={s["code"]:{k:s[k] for k in
         ("models","risk","value","timing","breadth","earnings","dimensions")} for s in valid})
+    from radar.review import review,markdown
+    report=review(sectors,ledger,db)
+    dump(ROOT/"radar-review.json",report)
+    (ROOT/"latest.md").write_text(markdown(sectors,d,report))
     dump(history,ledger)
     for s in valid:
+        if "tests" not in s:
+            continue
         dump(ROOT/("study-"+s["code"]+".json"),{k:s.pop(k) for k in ("tests","folds","sensitivity","events","anchors","percentiles","historyTest")})
     dump(OUT,dict(schema=1,asof=d,generated=now,source="Tushare relay",version=VERSION,benchmark=BENCH,
                   commit=os.getenv("GITHUB_SHA"),weights=WEIGHTS,experiments=EXPERIMENTS,
@@ -125,6 +146,10 @@ if __name__=="__main__":
     bound=(now.date()-dt.timedelta(days=int(now.hour<17))).strftime("%Y%m%d")
     if not db.get("cal") or db["cal"][-1]!=bound or os.getenv("GITHUB_EVENT_NAME")!="push":
         refresh(db)
-    if os.getenv("GITHUB_EVENT_NAME")!="push":
+    if not db["prices"].get("931688.CSI"):
+        _,gaps,breaks=daily(db,"931688.CSI",db["cal"])
+        db["issues"]["931688.CSI"]=dict(gaps=gaps,breaks=breaks)
+    if os.getenv("GITHUB_EVENT_NAME")!="push" or not db.get("market"):
         fill(db,20)
+    save_cache(db)
     generate(db)

@@ -77,14 +77,28 @@ jobs:
           mkdir -p _site/data
           cp *.html *.css *.js _site/
           cp data/*.json _site/data/
+      - name: Check Pages activation
+        id: activation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type > /tmp/pages-type && grep -qx workflow /tmp/pages-type; then
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Pages not available in Actions mode. Aggregates saved. Deployment skipped."
+            echo "### 未发布 · 请在 Pages 选择 GitHub Actions" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Configure GitHub Pages
+        if: steps.activation.outputs.ready == 'yes' 
         uses: actions/configure-pages@v5
 
       - name: Upload static site
+        if: steps.activation.outputs.ready == 'yes' 
         uses: actions/upload-pages-artifact@v3
         with:
           path: '_site'
 
       - name: Deploy GitHub Pages
+        if: steps.activation.outputs.ready == 'yes' 
         id: deployment
         uses: actions/deploy-pages@v4

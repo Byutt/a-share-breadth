@@ -87,6 +87,7 @@ def daily(db,code,cal):
     sessions=set(expected)
     history=db.setdefault("prices",{}).setdefault(code,{})
     fields="ts_code,trade_date,open,high,low,close,pre_close"
+    close_only=code=="931688.CSI"
     def fetch(a,b):
         rows=query("index_daily",dict(ts_code=code,start_date=a,end_date=b),fields)
         seen=set()
@@ -95,7 +96,10 @@ def daily(db,code,cal):
             if d in seen or not a<=d<=b or r["ts_code"]!=code:
                 raise ValueError("index key mismatch")
             seen.add(d)
-            if valid(r,code,sessions):
+            if (close_only and d in sessions and positive(r["close"]) and positive(r["pre_close"])
+                and abs(float(r["close"])/float(r["pre_close"])-1)<.31):
+                history[d]=[None,float(r["close"]),float(r["pre_close"])]
+            elif valid(r,code,sessions):
                 history[d]=[float(r[k]) for k in ("open","close","pre_close")]
             else:
                 history.pop(d,None)
@@ -106,7 +110,8 @@ def daily(db,code,cal):
             del history[d]
     size=fetch(start,expected[-1])
     missing=[d for d in expected if d not in history]
-    if size and missing:
+    if size and missing and not db.get("checked",{}).get(code)==cal[-1][:6]:
+        db.setdefault("checked",{})[code]=cal[-1][:6]
         months=sorted({d[:6] for d in missing},reverse=True)
         for month in months[:3]:
             batch=[d for d in expected if d.startswith(month)]
@@ -167,7 +172,7 @@ def refresh(db):
             if code==BENCH:
                 raise
             continue
-        for fn in ((valuation,) if os.getenv("GITHUB_EVENT_NAME")=="push" and not db.get("weights") else (valuation,weights)):
+        for fn in (valuation,weights):
             if code==BENCH and fn==weights:
                 continue
             try:

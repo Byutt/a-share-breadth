@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>科技买点雷达 · Breadth Lab</title>
+<link rel="stylesheet" href="radar.css">
+<script src="radar.js" defer></script>
+</head>
+<body>
+<header><div class="wrap bar"><a href="index.html" class="brand"><i></i> BREADTH <em>LAB</em></a><nav><a href="index.html">市场宽度</a><a href="#research">回测</a><a href="#lab">实验室</a></nav></div></header>
+<main class="wrap">
+<section class="heading"><div><small>RESEARCH &nbsp; / &nbsp; A-SHARES</small><h1>科技买点雷达</h1></div><div class="date"><small>行情截至</small><strong id="asof">—</strong></div></section>
+<aside id="notice" role="status">正在核对最新研究批次…</aside>
+<div id="content" hidden>
+<div class="title"><h2 id="universe">板块监测</h2><label>评分版本 <select id="model"><option>V1</option><option>V2</option></select></label></div>
+<div id="boards"></div>
+<div class="title" id="research"><h2 id="selected"></h2><small id="code"></small></div>
+<section class="card" id="detail"></section>
+<div class="title"><h2>策略回测</h2><label>净值曲线 <select id="test"></select></label></div>
+<section class="card" id="study"><p id="span"></p><div id="chart"></div><div id="stats"></div>
+<p>单边成本 0.1% · 开盘模拟成交 · 现金收益为零 · 指数价格收益，未计分红与 ETF 跟踪误差。胜率仅统计平仓交易。向左滑动查看全部指标。</p></section>
+<section class="pair"><article class="card"><h3>估值分位 · PE-TTM</h3><div id="val"></div></article><article class="card"><h3>每日综合评分</h3><div id="scores"></div></article></section>
+<section class="card"><h3>历史窗口与信号复盘</h3><div id="events"></div></section>
+<div class="title" id="lab"><h2>模型实验室</h2><small id="version"></small></div>
+<section class="card"><h3>正式基准 V1 &nbsp; / &nbsp; 挑战者 V2</h3><div id="compare"></div><div id="fold"></div><details><summary>候选实验 · 尚未通过独立样本验证</summary><div id="exp"></div></details></section>
+</div>
+<footer id="footer"></footer>
+</main></body></html>

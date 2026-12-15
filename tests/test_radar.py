@@ -59,7 +59,8 @@ class Tests(unittest.TestCase):
         s=sector(db,"000688.SH","20211215")
         self.assertEqual(s["sessions"],99)
         with tempfile.TemporaryDirectory() as tmp,patch("radar.publish.ROOT",Path(tmp)),patch("radar.publish.OUT",Path(tmp)/"radar.json"):
-            generate(db)
+            with patch("builtins.print"):
+                generate(db)
             data=json.loads((Path(tmp)/"radar.json").read_text())
             self.assertEqual(len(data["sectors"]),9)
             self.assertGreaterEqual(data["sectors"][1]["fromDate"],"20230807")

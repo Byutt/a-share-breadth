@@ -1,0 +1,89 @@
+"""Forward-only governance and a readable fallback when Pages is unavailable."""
+from statistics import mean
+from math import comb
+from radar.models import EXPERIMENTS, VERSION
+from radar.backtest import outcomes
+
+def frac(x):
+    return "—" if x is None else f"{x:.2%}"
+
+def review(rows,ledger,db):
+    d=db["cal"][-1]
+    # One immutable observation per session and model spec in the Git history.
+    report={"asof":d,"rule":VERSION,"champion":"V1","challenger":"V2","promote":False,
+            "decision":"独立测试样本不足，禁止自动晋级","experiments":{},"diagnostics":{}}
+    for eid,desc in EXPERIMENTS.items():
+        report["experiments"][eid]=dict(description=desc,status="等待完整输入",samples=0)
+    for row in rows:
+        if "tests" not in row:
+            continue
+        code=row["code"]
+        realized=[e["windows"]["120"] for e in row["events"] if "120" in e["windows"]]
+        marks=row["anchors"]
+        missed=[e["date"] for e in marks if not e["signal"] and e["windows"].get("120",{}).get("excess",0)>.1]
+        days=[t for t in sorted(ledger) if code in ledger[t]["rows"] and ledger[t]["version"]==VERSION]
+        def drift():
+            if len(days)<80:
+                return None
+            x=[ledger[t]["rows"][code]["timing"] for t in days[-80:]]
+            return mean(x[-20:])-mean(x[:-20])
+        report["diagnostics"][code]=dict(missedAnchors=missed,mature120=len(realized),
+              negative120=sum(e["net"]<0 for e in realized),timingDrift=drift(),
+              firstSeen=days[0],dailyObservations=len(days))
+        if not db.get("market"):
+            continue
+        from radar.panel import breadth,constituents
+        cal=db["cal"]
+        px=db["prices"][code]
+        bm=db["prices"]["000300.SH"]
+        # Experimental historical breadth uses only the most recent prior monthly snapshot.
+        subset=cal[-260:]
+        if any(t not in px or t not in bm for t in subset):
+            continue
+        o,c,b,bo=([x[t][idx] for t in subset] for x,idx in ((px,0),(px,1),(bm,1),(bm,0)))
+        last={"E002":-60,"E003":-20}
+        history={}
+        for j,t in enumerate(subset):
+            if t not in db["market"]:
+                continue
+            _,w=constituents(db,code,t)
+            br=breadth(db,t,w)
+            if "ma20" in br:
+                history[j]=br["ma20"]
+            for eid,h,trigger in (
+                ("E002",60,j in history and j-5 in history and history[j]-history[j-5]>=.15),
+                ("E003",20,j>0 and "equal" in br and br["equal"]-(c[j]/c[j-1]-1)<=-.01)):
+                if not trigger or j-last[eid]<h or j+h>=len(subset):
+                    continue
+                last[eid]=j
+                result=outcomes(subset,o,c,b,j,bo)["windows"][str(h)]
+                exp=report["experiments"][eid]
+                exp.setdefault("events",[]).append(dict(code=code,date=t,**result))
+                exp.update(status="探索样本，板块相关性未剔除",samples=exp["samples"]+1)
+    for v in report["experiments"].values():
+        if v["samples"]:
+            v["meanExcess"]=mean(r["excess"] for r in v["events"])
+    return report
+
+def markdown(rows,d,report):
+    lines=["# 科技买点雷达 · "+d,"","按固定顺序展示。空白指标以 — 标注。研究结果不构成交易建议。","",
+           "|板块|有效权重 V1|价值|择时|风险 ↑|PE三年分位|盈利修正|MA20宽度|P0.1|",
+           "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
+    def n(v):
+        return "—" if v is None else f"{v:.1f}"
+    for s in rows:
+        if "price" in s:
+            lines.append("|"+"|".join([s["name"],str(s["models"]["V1"]["coverage"])+"%",n(s["value"]),n(s["timing"]),n(s["risk"]),frac(s["price"]["pe3"]),frac(s["earnings"]["revision"]),frac(s["breadth"].get("ma20")),"触发" if s["price"]["signal"] else "未触发"])+"|")
+    lines.extend(["","## P0.1 历史模拟","","|板块|起点|累计|年化|最大回撤|夏普|平仓/入场|胜率|持有累计|MA60累计|","|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"])
+    for s in rows:
+        if "tests" not in s:
+            lines.append("|"+s["name"]+"|"+(s.get("unavailable") or s.get("error","数据不足"))+"|"+"—|"*8)
+            continue
+        t=s["tests"]["P0.1"]
+        lines.append("|"+"|".join([s["name"],s["start"],frac(t["total"]),frac(t["cagr"]),frac(t["drawdown"]),n(t["sharpe"]),str(t["closed"])+"/"+str(t["entries"]),frac(t["win"]),frac(s["tests"]["hold"]["total"]),frac(s["tests"]["MA60"]["total"])])+"|")
+    lines.extend(["","从指数发布后连续可核实的行情预热 60 个交易日。次日开盘执行，单边成本 0.1%，仅计指数价格变化。胜率只看平仓，未平仓仍计入净值。","","## 指定事件复盘","","下表从事件下一交易日开盘算至第 120 日收盘，未扣交易成本。","","|板块|2024-09-24 触发 / 收益|2025-04-07 触发 / 收益|","|---|---|---|"])
+    for s in rows:
+        if "tests" in s:
+            lines.append("|"+s["name"]+"|"+"|".join([("是" if a["signal"] else "否")+" / "+frac(a["windows"].get("120",{}).get("net")) for a in s["anchors"]])+"|")
+    lines.extend(["","[研究口径](../radar/README.md) · [实验记录](radar-review.json) · [结构化摘要](radar.json)",""])
+    return "\n".join(lines)
