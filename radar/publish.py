@@ -1,11 +1,12 @@
 """Generate explicitly selected research aggregates. Never export the input cache."""
 import datetime as dt
-import os, json, hashlib
+import os, json
 from pathlib import Path
 from statistics import mean
 from radar.source import daily,CN, UNIVERSE, BENCH, day, open_cache, refresh, save_cache
 from radar.backtest import simulate, snapshot, rank, validation, outcomes, dip
 from radar.panel import constituents, breadth, consensus, fill
+from radar.extra import extended,extras
 from radar.models import VERSION, WEIGHTS, EXPERIMENTS, factors
 
 ROOT=Path("data")
@@ -52,6 +53,7 @@ def sector(db,code,first):
         br["gap"]=br["equal"]-(c[-1]/c[-2]-1)
     earn=consensus(db,latest,w)
     research=factors(snap,br,earn)
+    research["extra"]=extras(db,code,w,latest)
     only=any(v is None for v in o[start:])
     if only:
         return dict(name=name,code=code,live=live,fromDate=dates[0],start=dates[start],end=latest,
@@ -151,5 +153,6 @@ if __name__=="__main__":
         db["issues"]["931688.CSI"]=dict(gaps=gaps,breaks=breaks)
     if os.getenv("GITHUB_EVENT_NAME")!="push" or not db.get("market"):
         fill(db,20)
+    extended(db,3 if os.getenv("GITHUB_EVENT_NAME")=="push" else 28)
     save_cache(db)
     generate(db)

@@ -9,7 +9,7 @@ function table(head,rows,sel=''){
 }
 const names={'P0.1':'P0.1 价格','hold':'买入持有',dca:'分月定投',MA60:'MA60',PE:'低估值',V1:'V1 基准',V2:'V2 实验',CSI300:'沪深300'};
 const labels=['估值','盈利','恐慌','宽度','宏观','催化'];
-let data,ledger,sector,study,model='V1',nonce=0;
+let data,ledger,review,sector,study,model='V1',nonce=0;
 const read=async name=>{
  const r=await fetch('data/'+name+'.json',{cache:'no-store'});
  if(!r.ok)throw Error('no feed');
@@ -70,9 +70,9 @@ async function select(s){
  html('chart',empty(s.error||'加载研究结果…'));
  if(s.error){html('detail',empty(s.error));return}
  const p=s.price,b=s.breadth,e=s.earnings,r=s.models[model];
- html('detail',grid([['价值',num(s.value)],['择时',num(s.timing)],['风险',num(s.risk)],['模拟仓位',pct(r.position)],['90日盈利修正',pct(e.revision)],['预测权重覆盖',pct(e.coverage)],['20日回撤',pct(p.dd20)],['60日回撤',pct(p.dd60)],['250日回撤',pct(p.dd250)],['RSI 14',num(p.rsi)],['20日相对强度',pct(p.relative20)],['P0.1',p.signal?'触发':'未触发'],['MA20 上方',pct(b.ma20)],['MA60 上方',pct(b.ma60)],['MA250 上方',pct(b.ma250)],['60日新低',pct(b.low60)],['上涨占比',pct(b.up)],['宽度5日变化',pct(b.delta5)],['PE-TTM 3年',pct(p.pe3)],['PE-TTM 5年',pct(p.pe5)],['PB 3年',pct(p.pb3)],['PB 5年',pct(p.pb5)],['成交额占比',pct(b.amountShare)],['等权减指数',pct(b.gap)]])+'<p class="amber">'+r.reasons.join(' · ')+'</p><p>成分快照 '+date(s.weightAsOf)+' · '+s.members+' 家 · 共 '+s.weightDates+' 期 · 同机构预测匹配 '+e.count+' 家 · 基准趋势 '+(p.regime||'—')+'</p>');
+ html('detail',grid([['价值',num(s.value)],['择时',num(s.timing)],['风险',num(s.risk)],['模拟仓位',pct(r.position)],['90日盈利修正',pct(e.revision)],['预测权重覆盖',pct(e.coverage)],['20日回撤',pct(p.dd20)],['60日回撤',pct(p.dd60)],['250日回撤',pct(p.dd250)],['RSI 14',num(p.rsi)],['20日相对强度',pct(p.relative20)],['P0.1',p.signal?'触发':'未触发'],['MA20 上方',pct(b.ma20)],['MA60 上方',pct(b.ma60)],['MA250 上方',pct(b.ma250)],['60日新低',pct(b.low60)],['上涨占比',pct(b.up)],['宽度5日变化',pct(b.delta5)],['PE-TTM 3年',pct(p.pe3)],['PE-TTM 5年',pct(p.pe5)],['PB 3年',pct(p.pb3)],['PB 5年',pct(p.pb5)],['成交额占比',pct(b.amountShare)],['等权减指数',pct(b.gap)],['换手率',pct(s.extra?.turnover)],['静态PE 代理',num(s.extra?.peProxy)],['PE-TTM 代理',num(s.extra?.pe_ttmProxy)],['PB 代理',num(s.extra?.pbProxy)],['远期PE 代理',num(e.forwardPEProxy)],['融资5日变化',pct(s.extra?.credit5)]])+'<p class="amber">'+r.reasons.join(' · ')+'</p><p>成分快照 '+date(s.weightAsOf)+' · '+s.members+' 家 · 共 '+s.weightDates+' 期 · 同机构预测匹配 '+e.count+' 家 · 融资数据 '+date(s.extra?.creditDate)+' · 基准趋势 '+(p.regime||'—')+'</p>');
  html('compare',table(['模型',...labels,'仓位'],['V1','V2'].map(k=>[k,...data.weights[k].map(v=>v+'%'),pct(s.models[k].position)]).concat([['维度得分',...Object.values(s.dimensions).map(v=>num(v)),'—']])));
- if(s.unavailable){html('chart',empty(s.unavailable));return}
+ if(s.unavailable){html('chart',empty(s.unavailable));html('events',empty('缺开盘价，未计算窗口收益'));return}
  try{
   const x=await read('study-'+s.code);if(id!==nonce)return;
   if(x.tests.hold.curve.at(-1)[0]!==data.asof)throw Error('stale');
@@ -85,12 +85,12 @@ async function select(s){
  }catch{if(id===nonce)html('chart',empty('研究批次不一致或下载失败，请稍后刷新。'))}
 }
 async function init(){
- [data,ledger]=await Promise.all([read('radar'),read('radar-days')]);
+ [data,ledger,review]=await Promise.all([read('radar'),read('radar-days'),read('radar-review').catch(()=>null)]);
  if(data.schema!==1||!ledger[data.asof])throw Error('schema');
  el('content').hidden=false;el('asof').textContent=date(data.asof);el('version').textContent=data.version;
  html('test',Object.entries(names).map(([v,k])=>'<option value="'+v+'">'+k+'</option>').join(''));
  el('test').onchange=draw;el('model').onchange=()=>{model=el('model').value;select(sector)};
- html('exp',Object.entries(data.experiments).map(([k,v])=>'<p>'+k+' · '+v+'</p>').join(''));
+ html('exp',Object.entries(data.experiments).map(([k,v])=>{const t=review?.asof===data.asof?review?.experiments?.[k]:null;return '<p>'+k+' · '+v+(t?'　'+t.status+' · '+t.samples+' 例':'')+'</p>'}).join(''));
  html('footer','数据来自 Tushare 中转 · 计算时间 '+data.generated.replace('T',' ')+' · 宽度缓存 '+data.marketDays+' 日<br>仅作模型研究，信号不代表收益概率。算力、计算机、通信使用主题代理指数。 <a href="https://github.com/Byutt/a-share-breadth/blob/main/radar/README.md">研究口径</a> · <a href="data/radar.json">聚合数据</a>');
  await select(data.sectors[0]);window.addEventListener('resize',draw)
 }

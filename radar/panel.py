@@ -95,16 +95,24 @@ def consensus(db,d,w):
                 continue
             for s,org,fy,n,known in db["reports"][date]:
                 if s in w and fy==q and known<t:
-                    out[s,org]=n
+                    out[s,org]=(date,n)
         return out
     now,then=asof(d),asof(day(d,-90))
     pairs=defaultdict(list)
     for k in now.keys() & then.keys():
-        if then[k]>0:
-            pairs[k[0]].append(now[k]/then[k]-1)
+        if then[k][1]>0 and now[k][0]>=day(d,-90):
+            pairs[k[0]].append(now[k][1]/then[k][1]-1)
     vals={s:median(x) for s,x in pairs.items() if len(x)>=2}
     cov=sum(w[s] for s in vals)/100
-    return dict(fiscal=q,coverage=cov,count=len(vals),revision=median(vals.values()) if cov>=.7 and len(vals)>=10 and db.get("through","")>=day(d,-1) else None)
+    forward={}
+    caps=db.get("caps",{}).get(d,{})
+    for s in w:
+        samples=[v[1] for k,v in now.items() if k[0]==s and v[0]>=day(d,-90)]
+        if len(samples)>=2 and median(samples)>0 and caps.get(s):
+            forward[s]=caps[s]/median(samples)
+    weight=sum(w[s] for s in forward)
+    fpe=weight/sum(w[s]/v for s,v in forward.items()) if weight>=80 else None
+    return dict(fiscal=q,coverage=cov,count=len(vals),forwardPEProxy=fpe,forwardCoverage=weight/100,revision=median(vals.values()) if cov>=.7 and len(vals)>=10 and db.get("through","")>=day(d,-1) else None)
 
 def breadth(db,d,w):
     days=db["cal"]

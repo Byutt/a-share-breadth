@@ -2,7 +2,7 @@
 from statistics import mean
 from math import isfinite
 
-VERSION="2026-12-16.r1"
+VERSION="2026-12-16.r2"
 WEIGHTS={"V1":(30,25,15,15,10,5),"V2":(25,25,15,20,10,5)}
 DIMS=("valuation","earnings","panic","breadth","macro","catalyst")
 EXPERIMENTS={

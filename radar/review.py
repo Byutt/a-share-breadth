@@ -1,6 +1,6 @@
 """Forward-only governance and a readable fallback when Pages is unavailable."""
 from statistics import mean
-from math import comb
+
 from radar.models import EXPERIMENTS, VERSION
 from radar.backtest import outcomes
 
@@ -67,13 +67,13 @@ def review(rows,ledger,db):
 
 def markdown(rows,d,report):
     lines=["# 科技买点雷达 · "+d,"","按固定顺序展示。空白指标以 — 标注。研究结果不构成交易建议。","",
-           "|板块|有效权重 V1|价值|择时|风险 ↑|PE三年分位|盈利修正|MA20宽度|P0.1|",
-           "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
+           "|板块|有效权重 V1|V1 / V2|价值|择时|风险 ↑|PE三年分位|盈利修正|MA20宽度|P0.1|",
+           "|---|---:|---|---:|---:|---:|---:|---:|---:|---|"]
     def n(v):
         return "—" if v is None else f"{v:.1f}"
     for s in rows:
         if "price" in s:
-            lines.append("|"+"|".join([s["name"],str(s["models"]["V1"]["coverage"])+"%",n(s["value"]),n(s["timing"]),n(s["risk"]),frac(s["price"]["pe3"]),frac(s["earnings"]["revision"]),frac(s["breadth"].get("ma20")),"触发" if s["price"]["signal"] else "未触发"])+"|")
+            lines.append("|"+"|".join([s["name"],str(s["models"]["V1"]["coverage"])+"%"," / ".join((s["models"][m]["grade"] or "—") for m in ("V1","V2")),n(s["value"]),n(s["timing"]),n(s["risk"]),frac(s["price"]["pe3"]),frac(s["earnings"]["revision"]),frac(s["breadth"].get("ma20")),"触发" if s["price"]["signal"] else "未触发"])+"|")
     lines.extend(["","## P0.1 历史模拟","","|板块|起点|累计|年化|最大回撤|夏普|平仓/入场|胜率|持有累计|MA60累计|","|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"])
     for s in rows:
         if "tests" not in s:

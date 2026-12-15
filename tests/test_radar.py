@@ -25,7 +25,8 @@ class Tests(unittest.TestCase):
             self.assertNotIn(b"private marker",(Path(tmp)/"x").read_bytes())
             self.assertEqual(open_cache()["a"],"private marker")
             os.environ["TUSHARE_TOKEN"]="rotated"
-            self.assertFalse(open_cache())
+            with patch("builtins.print"):
+                self.assertFalse(open_cache())
     def test_fills(self):
         d=[day("20200101",i) for i in range(183)]
         c=[100.]*40+[60.]*20+[75.]*123
@@ -50,6 +51,11 @@ class Tests(unittest.TestCase):
             return [[s,o,"2027Q4",n,t] for s in w for o in ("a","b")]
         db={"reports":{"20260801":rows(10,"20260802"),"20261201":rows(9,"20261202"),"20261212":rows(30,"20261216")},"through":"20261215"}
         self.assertAlmostEqual(consensus(db,"20261215",w)["revision"],-.1)
+    def test_no_stale_earnings(self):
+        w={str(x):10 for x in range(10)}
+        repeated=[[s,o,"2027Q4",10,"20260901"] for s in w for o in ("a","b")]
+        db={"reports":{"20260901":repeated},"through":"20261215"}
+        self.assertIsNone(consensus(db,"20261215",w)["revision"])
     def test_publish(self):
         cal=[day("20230101",i) for i in range(1450)]
         p={d:[100,100,100] for d in cal}
