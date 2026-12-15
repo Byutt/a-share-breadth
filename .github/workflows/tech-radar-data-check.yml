@@ -1,0 +1,147 @@
+name: 科技雷达 · 数据接口验收
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/tech-radar-data-check.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tech-radar-data-check
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 检测权限和历史覆盖（不公开原始数据）
+        env:
+          TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN || secrets.STOCK_API_TOKEN }}
+          TUSHARE_URL: ${{ secrets.TUSHARE_URL || vars.STOCK_API_URL || 'https://tus.sxdata.top/tu_share/' }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import datetime as dt
+          import json
+          import os
+          import time
+          import urllib.request
+          from urllib.parse import urlsplit
+          from zoneinfo import ZoneInfo
+
+          token = os.environ.get("TUSHARE_TOKEN", "").strip()
+          url = os.environ.get("TUSHARE_URL", "").strip()
+          summary = os.environ["GITHUB_STEP_SUMMARY"]
+          def write(s):
+              with open(summary, "a", encoding="utf-8") as f:
+                  f.write(s + "\n")
+          write("# 科技买点雷达 · 数据接口验收")
+          if not token:
+              write("失败：未配置 TUSHARE_TOKEN 或 STOCK_API_TOKEN。")
+              raise SystemExit(1)
+          p = urlsplit(url)
+          if p.scheme != "https" or p.netloc != "tus.sxdata.top" or p.path.rstrip("/") != "/tu_share" or p.query or p.fragment:
+              write("失败：接口地址不是已确认的 HTTPS 中转地址。为保护令牌，未发送请求。")
+              raise SystemExit(1)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          last_request = 0.0
+
+          def fetch(api, params, fields=""):
+              global last_request
+              for attempt in range(1, 6):
+                  time.sleep(max(0, 1.25 - (time.monotonic() - last_request)))
+                  last_request = time.monotonic()
+                  try:
+                      body = json.dumps({"api_name":api,"token":token,"params":params,"fields":fields}).encode()
+                      req = urllib.request.Request(url, data=body, headers={"Content-Type":"application/json"}, method="POST")
+                      with opener.open(req, timeout=40) as response:
+                          obj = json.loads(response.read())
+                      if obj.get("code") == 0 and isinstance(obj.get("data"), dict):
+                          data = obj["data"]
+                          columns = data.get("fields") or []
+                          rows = data.get("items") or []
+                          if isinstance(columns,list) and isinstance(rows,list):
+                              return ("有数据" if rows else "空结果", columns, rows)
+                          return ("结构异常", [], [])
+                      msg = str(obj.get("msg","")).lower()
+                      if any(x in msg for x in ("权限","积分","token","permission","unauthorized","无权")):
+                          return ("权限或认证受限", [], [])
+                      if any(x in msg for x in ("频率","频次","限流","超频","rate limit","timeout","稍后","系统繁忙")):
+                          status = "限流或服务暂不可用"
+                      else:
+                          return ("接口返回非成功状态", [], [])
+                  except Exception as exc:
+                      status = "网络或解析失败: " + type(exc).__name__
+                  if attempt < 5:
+                      time.sleep(30)
+              return (status, [], [])
+
+          today = dt.datetime.now(ZoneInfo("Asia/Shanghai"))
+          end = today.strftime("%Y%m%d")
+          start = (today - dt.timedelta(days=45)).strftime("%Y%m%d")
+          cal_status, cal_cols, cal_rows = fetch("trade_cal", {"exchange":"SSE","start_date":start,"end_date":end}, "cal_date,is_open")
+          if not cal_rows or not {"cal_date","is_open"}.issubset(cal_cols):
+              write("交易日历失败或为空：" + cal_status + "。停止后续检测，避免无意义请求。")
+              raise SystemExit(1)
+          dates = sorted(str(r[cal_cols.index("cal_date")]) for r in cal_rows if str(r[cal_cols.index("is_open")]) == "1")
+          if today.hour < 17:
+              dates = [d for d in dates if d < end]
+          if not dates:
+              write("未找到已完成交易日。")
+              raise SystemExit(1)
+          latest = dates[-1]
+          recent = dates[-min(5,len(dates)):]
+          old_start = (today - dt.timedelta(days=365*5+3)).strftime("%Y%m%d")
+          old_end = (today - dt.timedelta(days=365*5-27)).strftime("%Y%m%d")
+          write("北京时间：" + today.isoformat(timespec="seconds"))
+          write("最近已完成交易日：" + latest + "（以交易日历确定，行情入库仍需核验）")
+          write("限流：串行，最多约48次/分钟；暂时性失败最多5次尝试，间隔30秒。")
+          write("| 接口/样本 | 状态 | 返回行数 | 日期覆盖 |")
+          write("|---|---|---:|---|")
+          results = {}
+          def probe(label, api, params, fields=""):
+              status, cols, rows = fetch(api, params, fields)
+              valid_dates = []
+              for key in ("trade_date","cal_date","report_date","ann_date","end_date"):
+                  if key in cols:
+                      ix = cols.index(key)
+                      valid_dates = sorted(str(r[ix]) for r in rows if len(r)>ix and r[ix] is not None)
+                      break
+              span = valid_dates[0]+" ～ "+valid_dates[-1] if valid_dates else "—"
+              write(f"| {label} | {status} | {len(rows)} | {span} |")
+              results[label] = bool(rows)
+              return cols, rows
+          write(f"| trade_cal | {cal_status} | {len(cal_rows)} | {start} ～ {end} |")
+          probe("daily 全市场当日","daily",{"trade_date":latest},"ts_code,trade_date,close,pre_close,vol,amount")
+          probe("daily_basic 当日","daily_basic",{"trade_date":latest},"ts_code,trade_date,pe_ttm,pb,turnover_rate,total_mv")
+          probe("adj_factor 当日","adj_factor",{"trade_date":latest},"ts_code,trade_date,adj_factor")
+          for name,code in [("科创50","000688.SH"),("科创100","000698.SH"),("创业板指","399006.SZ"),("沪深300","000300.SH")]:
+              probe("index_daily "+name,"index_daily",{"ts_code":code,"start_date":recent[0],"end_date":latest},"ts_code,trade_date,open,close,pre_close,pct_chg")
+          probe("index_daily 约五年前","index_daily",{"ts_code":"000688.SH","start_date":old_start,"end_date":old_end},"ts_code,trade_date,close")
+          probe("index_dailybasic 科创50","index_dailybasic",{"ts_code":"000688.SH","start_date":recent[0],"end_date":latest},"ts_code,trade_date,pe,pe_ttm,pb")
+          probe("index_weight 科创50","index_weight",{"index_code":"000688.SH","start_date":start,"end_date":latest},"index_code,con_code,trade_date,weight")
+          probe("index_weight 约五年前","index_weight",{"index_code":"000688.SH","start_date":old_start,"end_date":old_end},"index_code,con_code,trade_date,weight")
+          probe("report_rc 近期研究样本","report_rc",{"ts_code":"300308.SZ","start_date":start,"end_date":latest})
+          probe("report_rc 约五年前","report_rc",{"ts_code":"300308.SZ","start_date":old_start,"end_date":old_end})
+          probe("margin_detail","margin_detail",{"trade_date":latest},"trade_date,ts_code,rzye,rqye")
+          probe("cyq_perf 研究样本","cyq_perf",{"ts_code":"300308.SZ","start_date":recent[0],"end_date":latest})
+          probe("fina_indicator 研究样本","fina_indicator",{"ts_code":"300308.SZ","start_date":(today-dt.timedelta(days=365)).strftime("%Y%m%d"),"end_date":latest})
+          probe("fund_daily 科创50ETF","fund_daily",{"ts_code":"588000.SH","start_date":recent[0],"end_date":latest},"ts_code,trade_date,close")
+          write("")
+          write(f"通过非空样本检查：{sum(results.values())}/{len(results)}。空结果不等于无权限；一次非空也不等于全历史覆盖。")
+          write("本次仅验收接口和抽样日期，不公开原始数据，不声称已完成评分或回测。需验证限额、分页、字段完整性和数据授权后再建设历史库。")
+          if not all(results.get(k,False) for k in ("daily 全市场当日","daily_basic 当日","index_daily 科创50")):
+              raise SystemExit(1)
+          PY
