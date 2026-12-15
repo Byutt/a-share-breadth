@@ -42,6 +42,7 @@ jobs:
           url = os.environ.get("TUSHARE_URL", "").strip()
           summary = os.environ["GITHUB_STEP_SUMMARY"]
           def write(s):
+              print(s,flush=True)
               with open(summary, "a", encoding="utf-8") as f:
                   f.write(s + "\n")
           write("# 科技买点雷达 · 数据接口验收")
@@ -61,7 +62,7 @@ jobs:
           def fetch(api, params, fields=""):
               global last_request
               for attempt in range(1, 6):
-                  time.sleep(max(0, 1.25 - (time.monotonic() - last_request)))
+                  time.sleep(max(0, 2.1 - (time.monotonic() - last_request)))
                   last_request = time.monotonic()
                   try:
                       body = json.dumps({"api_name":api,"token":token,"params":params,"fields":fields}).encode()
@@ -107,7 +108,7 @@ jobs:
           old_end = (today - dt.timedelta(days=365*5-27)).strftime("%Y%m%d")
           write("北京时间：" + today.isoformat(timespec="seconds"))
           write("最近已完成交易日：" + latest + "（以交易日历确定，行情入库仍需核验）")
-          write("限流：串行，最多约48次/分钟；暂时性失败最多5次尝试，间隔30秒。")
+          write("限流：串行，最多约29次/分钟；暂时性失败最多5次尝试，间隔30秒。")
           write("| 接口/样本 | 状态 | 返回行数 | 日期覆盖 |")
           write("|---|---|---:|---|")
           results = {}
@@ -117,8 +118,11 @@ jobs:
               for key in ("trade_date","cal_date","report_date","ann_date","end_date"):
                   if key in cols:
                       ix = cols.index(key)
-                      valid_dates = sorted(str(r[ix]) for r in rows if len(r)>ix and r[ix] is not None)
+                      valid_dates = sorted(str(r[ix]) for r in rows if len(r)>ix and str(r[ix]).isdigit() and len(str(r[ix]))==8)
                       break
+              if rows and (any(len(r)!=len(cols) for r in rows) or (fields and not set(fields.split(",")).issubset(cols))):
+                  status="字段不完整"
+                  rows=[]
               span = valid_dates[0]+" ～ "+valid_dates[-1] if valid_dates else "—"
               write(f"| {label} | {status} | {len(rows)} | {span} |")
               results[label] = bool(rows)
@@ -139,6 +143,16 @@ jobs:
           probe("cyq_perf 研究样本","cyq_perf",{"ts_code":"300308.SZ","start_date":recent[0],"end_date":latest})
           probe("fina_indicator 研究样本","fina_indicator",{"ts_code":"300308.SZ","start_date":(today-dt.timedelta(days=365)).strftime("%Y%m%d"),"end_date":latest})
           probe("fund_daily 科创50ETF","fund_daily",{"ts_code":"588000.SH","start_date":recent[0],"end_date":latest},"ts_code,trade_date,close")
+          probe("moneyflow","moneyflow",{"trade_date":latest},"ts_code,trade_date,net_mf_amount")
+          for year in range(today.year-5,today.year+1):
+              cols,rs=probe("report_rc "+str(year),"report_rc",{"ts_code":"300308.SZ","start_date":str(year)+"0101","end_date":min(latest,str(year)+"1231")})
+              if rs:
+                  keys=["report_date","org_name","quarter","np","eps","pe","rd"]
+                  write("预测字段非空行数 "+" / ".join(k+"="+str(sum(r[cols.index(k)] is not None for r in rs)) for k in keys if k in cols))
+          for code in ["000300.SH","399006.SZ","000698.SH"]:
+              probe("index_dailybasic "+code,"index_dailybasic",{"ts_code":code,"start_date":start,"end_date":latest},"ts_code,trade_date,pe,pe_ttm,pb")
+          for offset in (0,10):
+              probe("daily 分页 "+str(offset),"daily",{"trade_date":latest,"limit":10,"offset":offset},"ts_code,trade_date")
           write("")
           write(f"通过非空样本检查：{sum(results.values())}/{len(results)}。空结果不等于无权限；一次非空也不等于全历史覆盖。")
           write("本次仅验收接口和抽样日期，不公开原始数据，不声称已完成评分或回测。需验证限额、分页、字段完整性和数据授权后再建设历史库。")
