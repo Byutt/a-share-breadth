@@ -1,4 +1,4 @@
-name: 科技雷达 · 核验历史与预热加密缓存
+name: 科技雷达 · 预热盈利预测与成分宽度
 on:
   workflow_dispatch:
   push:
@@ -27,7 +27,7 @@ jobs:
           path: .private/market.bin
           key: radar-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: radar-v1-
-      - run: python -m radar.source
+      - run: python -m radar.panel
         env:
           TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
       - uses: actions/cache/save@v4
