@@ -31,7 +31,7 @@ def extended(db,budget):
     last=cal[-1]
     proxy=db.setdefault("proxy",{})
     db.setdefault("credit",{})
-    for d in (last,cal[-2],cal[-7]):
+    for d in (last,cal[-2],cal[-6],cal[-7]):
         if d in db["credit"]:
             continue
         try:

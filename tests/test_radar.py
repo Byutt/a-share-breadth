@@ -2,7 +2,7 @@ import unittest, tempfile, os, json
 from pathlib import Path
 from unittest.mock import patch
 from radar.models import score, grade, DIMS
-from radar.backtest import simulate, metrics, dip, outcomes, rank
+from radar.backtest import forward,simulate, metrics, dip, outcomes, rank
 from radar.source import day, valid, save_cache, open_cache, UNIVERSE
 from radar.panel import consensus, constituents, breadth
 from radar.publish import sector, generate
@@ -56,6 +56,14 @@ class Tests(unittest.TestCase):
         repeated=[[s,o,"2027Q4",10,"20260901"] for s in w for o in ("a","b")]
         db={"reports":{"20260901":repeated},"through":"20261215"}
         self.assertIsNone(consensus(db,"20261215",w)["revision"])
+    def test_observation_cutoff(self):
+        dates=[day("20230101",n) for n in range(61)]
+        x=[1.]*61
+        entry={"version":"r","observed":"2023-01-01T17:00:00+08:00","rows":{"s":{"models":{"V1":{"coverage":100,"position":.5}}}}}
+        ledger={t:entry for t in dates}
+        self.assertEqual(forward(dates,x,x,x,"s",ledger,"r","V1")["entries"],1)
+        ledger[dates[0]]={**entry,"observed":"2023-01-02T09:30:00+08:00"}
+        self.assertIsNone(forward(dates,x,x,x,"s",ledger,"r","V1"))
     def test_publish(self):
         cal=[day("20230101",i) for i in range(1450)]
         p={d:[100,100,100] for d in cal}

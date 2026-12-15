@@ -44,7 +44,7 @@ def review(rows,ledger,db):
         last={"E002":-60,"E003":-20}
         history={}
         for j,t in enumerate(subset):
-            if t not in db["market"]:
+            if j<1 or t not in db["market"]:
                 continue
             _,w=constituents(db,code,t)
             br=breadth(db,t,w)
@@ -85,5 +85,10 @@ def markdown(rows,d,report):
     for s in rows:
         if "tests" in s:
             lines.append("|"+s["name"]+"|"+"|".join([("是" if a["signal"] else "否")+" / "+frac(a["windows"].get("120",{}).get("net")) for a in s["anchors"]])+"|")
+    lines.extend(["","## P0.1 未通过的入场条件","","|板块|2024-09-24|2025-04-07|","|---|---|---|"])
+    for s in rows:
+        if "tests" in s:
+            names={"deep":"回撤至少20%","cross":"当日上穿MA20","strong":"五日跑赢沪深300"}
+            lines.append("|"+s["name"]+"|"+"|".join("、".join(names[k] for k,v in a.get("filters",{}).items() if not v) or "全部通过" for a in s["anchors"])+"|")
     lines.extend(["","[研究口径](../radar/README.md) · [实验记录](radar-review.json) · [结构化摘要](radar.json)",""])
     return "\n".join(lines)

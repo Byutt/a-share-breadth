@@ -120,6 +120,10 @@ def simulate(d,o,c,b,start,kind,pe=None,targets=None,cost=COST,threshold=.2,hold
 
 def outcomes(d,o,c,b,i,bo):
     row={"date":d[i],"signal":dip(c,b,i),"windows":{}}
+    if i>=60:
+        row["filters"]=dict(deep=dd(c[i-59:i+1])<=-.20,
+          cross=c[i]>mean(c[i-19:i+1]) and c[i-1]<=mean(c[i-20:i]),
+          strong=c[i]/c[i-5]>b[i]/b[i-5])
     if i+1>=len(d):
         return row
     for h in HORIZONS:
@@ -139,3 +143,49 @@ def validation(d,o,c,b,start):
         test=simulate(d,o,c,b,i,"P0.1",stop=stop)
         folds.append(dict(trainEnd=d[i-141],begin=d[i],end=d[stop-1],entries=test["entries"],net=test["total"]))
     return folds
+
+def forward(d,o,c,b,code,ledger,version,model):
+    """Only complete six-dimension observations captured before the next open."""
+    targets=[]
+    for j,t in enumerate(d[:-1]):
+        entry=ledger.get(t,{})
+        mdl=entry.get("rows",{}).get(code,{}).get("models",{}).get(model,{})
+        observed=entry.get("observed","")
+        cutoff=d[j+1][:4]+"-"+d[j+1][4:6]+"-"+d[j+1][6:]+"T09:30:00+08:00"
+        usable=entry.get("version")==version and mdl.get("coverage")==100 and observed and observed<cutoff
+        targets.append(mdl.get("position") if usable else None)
+    start=max((j+2 for j,v in enumerate(targets) if v is None),default=1)
+    if len(d)-start<60:
+        return None
+    result=simulate(d,o,c,b,start,model,targets=targets)
+    result["start"]=d[start]
+    return result
+
+def split_diagnostics(d,o,c,b,start):
+    """Fixed P0.1 and one-filter omissions. Exploratory results only."""
+    n=len(d)-start
+    parts={}
+    for key,left,right in (("development",0,.5),("validation",.5,.75),("historicalHoldout",.75,1)):
+        a=start+int(n*left)+(20 if left else 0)
+        z=start+int(n*right)-(120 if right<1 else 0)
+        if z-a<120:
+            continue
+        r=simulate(d,o,c,b,a,"P0.1",stop=z)
+        parts[key]=dict(begin=d[a],end=d[z-1],entries=r["entries"],net=r["total"],dd=r["drawdown"])
+    groups={}
+    for remove in ("none","deep","cross","strong"):
+        last=-120
+        samples=[]
+        for j in range(max(60,start),len(d)-120):
+            if j-last<120:
+                continue
+            if remove!="deep" and dd(c[j-59:j+1])>-.2:
+                continue
+            if remove!="cross" and not (c[j]>mean(c[j-19:j+1]) and c[j-1]<=mean(c[j-20:j])):
+                continue
+            if remove!="strong" and c[j]/c[j-5]<=b[j]/b[j-5]:
+                continue
+            last=j
+            samples.append(c[j+120]/o[j+1]-1)
+        groups[remove]=dict(count=len(samples),mean120=mean(samples) if samples else None)
+    return dict(splits=parts,ablation=groups)

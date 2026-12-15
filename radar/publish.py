@@ -4,7 +4,7 @@ import os, json
 from pathlib import Path
 from statistics import mean
 from radar.source import daily,CN, UNIVERSE, BENCH, day, open_cache, refresh, save_cache
-from radar.backtest import simulate, snapshot, rank, validation, outcomes, dip
+from radar.backtest import forward,split_diagnostics,simulate, snapshot, rank, validation, outcomes, dip
 from radar.panel import constituents, breadth, consensus, fill
 from radar.extra import extended,extras
 from radar.models import VERSION, WEIGHTS, EXPERIMENTS, factors
@@ -12,7 +12,7 @@ from radar.models import VERSION, WEIGHTS, EXPERIMENTS, factors
 ROOT=Path("data")
 OUT=ROOT/"radar.json"
 
-def sector(db,code,first):
+def sector(db,code,first,ledger=None):
     name,live=UNIVERSE[code]
     cal=db["cal"]
     latest=cal[-1]
@@ -68,6 +68,8 @@ def sector(db,code,first):
         if len(dates)-k>=60:
             tests["PE"]=simulate(dates,o,c,b,k,"PE",pe)
             tests["PE"]["start"]=dates[k]
+    for model in WEIGHTS:
+        tests[model]=forward(dates,o,c,b,code,ledger or {},VERSION,model)
     tests["CSI300"]=simulate(dates,bo,b,b,start,"hold")
     for v in tests.values():
         if v:
@@ -91,7 +93,7 @@ def sector(db,code,first):
                 valuationDays=len(val),weightDates=len(hist),weightFrom=min(hist,default=None),weightAsOf=t,members=len(w),
                 price=snap,breadth=br,earnings=earn,**research,tests=tests,
                 historyTest=dict(start=dates[60],net=old["total"],dd=old["drawdown"],entries=old["entries"]),
-                folds=validation(dates,o,c,b,start),sensitivity=sensitivity,events=events,anchors=marks,
+                audit=split_diagnostics(dates,o,c,b,start),folds=validation(dates,o,c,b,start),sensitivity=sensitivity,events=events,anchors=marks,
                 percentiles=[[dates[k],round(pe[k],4) if pe[k]!=None else None] for k in range(start,len(dates),5)])
 
 def dump(path,v):
@@ -109,16 +111,16 @@ def generate(db):
     d=db["cal"][-1]
     first=str(int(d[:4])-5)+d[4:]
     now=dt.datetime.now(CN).isoformat(timespec="seconds")
+    history=ROOT/"radar-days.json"
+    ledger=json.loads(history.read_text()) if history.exists() else {}
     sectors=[]
     for code in list(UNIVERSE)[1:]:
-        s=sector(db,code,first)
+        s=sector(db,code,first,ledger)
         print(code,s.get("error") or s.get("unavailable") or [s["start"],s["sessions"],s["tests"]["P0.1"]["total"],s["tests"]["P0.1"]["entries"],s["weightDates"],s["valuationDays"],s["earnings"]["count"]],flush=True)
         sectors.append(s)
     valid=[s for s in sectors if "price" in s]
     if not valid or not all("tests" in s for s in sectors[:3]):
         raise RuntimeError("Core series invalid, withholding publication")
-    history=ROOT/"radar-days.json"
-    ledger=json.loads(history.read_text()) if history.exists() else {}
     if ledger and max(ledger)>d:
         raise RuntimeError("Refuse rollback")
     ledger[d]=dict(version=VERSION,observed=now,rows={s["code"]:{k:s[k] for k in
@@ -131,7 +133,7 @@ def generate(db):
     for s in valid:
         if "tests" not in s:
             continue
-        dump(ROOT/("study-"+s["code"]+".json"),{k:s.pop(k) for k in ("tests","folds","sensitivity","events","anchors","percentiles","historyTest")})
+        dump(ROOT/("study-"+s["code"]+".json"),{k:s.pop(k) for k in ("tests","audit","folds","sensitivity","events","anchors","percentiles","historyTest")})
     dump(OUT,dict(schema=1,asof=d,generated=now,source="Tushare relay",version=VERSION,benchmark=BENCH,
                   commit=os.getenv("GITHUB_SHA"),weights=WEIGHTS,experiments=EXPERIMENTS,
                   marketDays=len(db.get("market",{})),forecastThrough=db.get("through"),sectors=sectors,
@@ -153,6 +155,8 @@ if __name__=="__main__":
         db["issues"]["931688.CSI"]=dict(gaps=gaps,breaks=breaks)
     if os.getenv("GITHUB_EVENT_NAME")!="push" or not db.get("market"):
         fill(db,20)
+    elif len(db["market"])<86:
+        fill(db,20,fetch_reports=False)
     extended(db,3 if os.getenv("GITHUB_EVENT_NAME")=="push" else 28)
     save_cache(db)
     generate(db)
