@@ -183,7 +183,13 @@ def combine(rows,cal):
         wins=sum(v>0 for v in clusters)
         p=sum(comb(n,k) for k in range(wins,n+1))/(2**n) if n else None
         strict=[s["exits"]["rules"][method] for s in rows if s.get("full") and method in s.get("exits",{}).get("rules",{}) and s["exits"]["rules"][method]["start"]==s["start"]]
-        result[method]=dict(**summary(events),clusters=n,clusterWins=wins,
+        edges=[e["windows"]["60"]["edge"] for e in events if "60" in e["windows"]]
+        stress=[]
+        for fee in (.0005,.001,.002):
+            values=[e+(1-fee)**2-(1-COST)**2 for e in edges]
+            stress.append(dict(fee=fee,n=len(values),wins=sum(v>0 for v in values),
+                               meanEdge=mean(values) if values else None))
+        result[method]=dict(costSensitivity=stress,**summary(events),clusters=n,clusterWins=wins,
                              fullWindow=dict(**summary([e for r in strict for e in r["events"]]),
                                             sectors=len(strict),eligible=sum(r["peaks"] for r in strict),hits=sum(r["hits"] for r in strict)),
                              splits=[dict(n=sum(r["splits"][k]["n"] for r in rules),wins=sum(r["splits"][k]["wins"] for r in rules)) for k in range(3)],
@@ -207,3 +213,42 @@ def annual(rows):
                 paired=dict(n=len(pairs),improved=sum(t["delta"]>0 for t in pairs)),
                 overlays=dict(n=len(subset),smallerDrawdown=sum(s["exits"]["overlay"]["drawdown"]>s["exits"]["hold"]["drawdown"] for s in subset),
                               outperform=sum(s["exits"]["overlay"]["total"]>s["exits"]["hold"]["total"] for s in subset)))
+
+EXIT_VERSION="E008.20261216"
+def observe(db,rows,ledger,observed):
+    """Freeze genuine alerts separately. Never assign an alert to a past trading date."""
+    cal=db["cal"]
+    now=cal[-1]
+    latest=ledger[now]
+    if now>="20261216" and observed[:10].replace("-","")==now and observed[11:16]>="15:00":
+        record=latest.setdefault("exitWatch",dict(version=EXIT_VERSION,observed=observed,flags={}))
+        if record.get("version")==EXIT_VERSION:
+            for s in rows:
+                if not s["exits"]["available"]:
+                    continue
+                events=s["exits"]["rules"]["E008"]["events"]
+                flag=bool(events and events[-1]["signal"]==now)
+                record["flags"].setdefault(s["code"],flag)
+    events=[]
+    rejected=0
+    for s in rows:
+        if not s["exits"]["available"]:
+            continue
+        code=s["code"]
+        dates=cal[cal.index(s["start"]):]
+        px=db["prices"][code]
+        o=[px[t][0] for t in dates]
+        c=[px[t][1] for t in dates]
+        last=-60
+        for j,t in enumerate(dates):
+            rec=ledger.get(t,{}).get("exitWatch",{})
+            if t<"20261216" or rec.get("version")!=EXIT_VERSION or not rec.get("flags",{}).get(code):
+                continue
+            stamp=rec.get("observed","")
+            if stamp[:10].replace("-","")!=t or stamp[11:16]<"15:00" or not stamp.endswith("+08:00") or j-last<60:
+                rejected+=1
+                continue
+            last=j
+            events.append(dict(code=code,**event(dates,o,c,j+1)))
+    return dict(version=EXIT_VERSION,firstEligible="20261216",events=events,rejected=rejected,
+                horizons={str(h):summary(events,h) for h in HORIZONS})

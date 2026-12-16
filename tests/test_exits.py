@@ -57,3 +57,23 @@ class ExitTests(unittest.TestCase):
         self.assertEqual(x["planShare"],.05)
         self.assertIsNone(breadth(db,d,{"x":100})["amountShare"])
         self.assertEqual(breadth(db,d,{"x":100})["ma60"],1.)
+
+    def test_forward_is_immutable_and_does_not_backfill(self):
+        from radar.exits import observe
+        t="20261216"
+        cal=[day(t,j) for j in range(61)]
+        db={"prices":{"X":{d:[100,90] for d in cal}},"cal":[t]}
+        ev=[{"signal":t}]
+        rows=[{"code":"X","start":t,"exits":{"available":True,"rules":{"E008":{"events":ev}}}}]
+        ledger={d:{} for d in cal}
+        observe(db,rows,ledger,"2026-12-17T07:00:00+08:00")
+        self.assertNotIn("exitWatch",ledger[t])
+        out=observe(db,rows,ledger,"2026-12-16T18:00:00+08:00")
+        self.assertEqual(out["horizons"]["60"]["pending"],1)
+        self.assertIsNone(out["events"][0]["exit"])
+        ev.clear()
+        observe(db,rows,ledger,"2026-12-16T20:00:00+08:00")
+        db["cal"]=cal
+        out=observe(db,rows,ledger,"2027-02-15T18:00:00+08:00")
+        self.assertEqual(out["events"][0]["exit"],cal[1])
+        self.assertEqual(out["horizons"]["60"]["wins"],1)
