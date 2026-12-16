@@ -64,5 +64,30 @@ with sync_playwright() as pw:
   assert p.locator('#omitWaves tbody tr').count()>1
   assert p.evaluate('document.body.scrollWidth') <= w+1
   print('Verified entry lab',w)
+  p.wait_for_selector('#factorCoverage table')
+  assert p.locator('#factorCoverage tbody tr').count()==5
+  for k in ['E001','E002','E003','E004','E005']:
+   p.select_option('#factorRule',k)
+   assert p.locator('#factorOutcome .factorCompare b').count()==2
+   assert k in p.locator('#factorRows thead').inner_text()
+  for k in ['20240924','20250407','today','forward','entries']:
+   p.select_option('#factorSample',k)
+   if k=='today':
+    assert p.locator('#factorRows tbody tr').count()==9
+   if k.isdigit():
+    assert p.locator('#factorRows tbody tr').count()==8
+   assert p.evaluate('document.body.scrollWidth')<=w+1
+  p.locator('summary').filter(has_text='预测时间与数据覆盖').click()
+  assert p.locator('#factorChecks table').is_visible()
+  p.wait_for_selector('#revisionTable tbody tr')
+  assert p.locator('#revisionTable tbody tr').count()==2
+  p.select_option('#revisionCode','000688.SH')
+  p.wait_for_selector('#revisionChart svg')
+  p.select_option('#revisionCode','399006.SZ')
+  assert '创业板指' in p.locator('#revisionCaption').inner_text()
+  p.locator('summary').filter(has_text='查看逐笔预测修正').click()
+  assert p.locator('#revisionEvents table').is_visible()
+  assert p.evaluate('document.body.scrollWidth')<=w+1
+  print('Verified factor lab',w)
   assert not errors,errors
   p.close()

@@ -13,7 +13,7 @@
 <section class="heading"><div><small>RESEARCH &nbsp; / &nbsp; A-SHARES</small><h1>科技买点雷达</h1></div><div class="date"><small>行情截至</small><strong id="asof">—</strong></div></section>
 <aside id="notice" role="status">正在核对最新研究批次…</aside>
 <div id="content" hidden>
-<div class="jump"><a href="#lab">入场实验与近期复盘 ↓</a></div>
+<div class="jump"><a href="#factors">信号日因子 ↓</a>　<a href="#lab">入场实验与近期复盘 ↓</a></div>
 <div class="title"><h2 id="universe">板块监测</h2><label>评分版本 <select id="model"><option>V1</option><option>V2</option></select></label></div>
 <div id="boards"></div>
 <div class="title" id="research"><h2 id="selected"></h2><small id="code"></small></div>
@@ -37,6 +37,23 @@
 <div id="sellDetail" aria-live="polite"></div></section>
 <section class="card exitCard"><h3>成分股宽度与指定窗口</h3><div id="widthPlot"></div><div id="anchorWidth"></div><div id="context"></div></section>
 <div class="title" id="lab"><h2>模型实验室</h2><small id="version"></small></div>
+<section id="factors" class="card exitCard">
+<div class="row"><h3>信号日因子复核</h3><small>独立试算 · 不改变正式仓位</small></div>
+<div id="factorBody">
+<div id="factorCoverage"></div>
+<div class="row"><label>历史对照 <select id="factorRule"></select></label><small>成本每边 0.1%</small></div>
+<div id="factorOutcome" aria-live="polite"></div>
+<div class="row"><h3>逐笔取证</h3><label>样本 <select id="factorSample"><option value="entries">原模型买点</option><option value="20240924">2024-09-24</option><option value="20250407">2025-04-07</option><option value="today">最新截面</option><option value="forward">实时留档</option></select></label></div>
+<div id="factorRows"></div><p id="sampleNote"></p>
+<details><summary>预测时间与数据覆盖</summary><div id="factorChecks"></div></details></div></section>
+<section class="card exitCard" id="revisions"><h3>盈利预测修正 · 独立历史扫描</h3>
+<div id="revisionBody"><p id="revisionSummary"></p>
+<div class="row"><label>板块 <select id="revisionCode"></select></label><label>窗口 <select id="revisionSpan"></select></label></div>
+<div id="revisionChart"></div>
+<p id="revisionCaption"></p><div id="revisionTable"></div><div id="revisionLive"></div>
+<p>¹ 单位为百分点。同日其他达标但未触发的板块等权组成对照。单个板块 120 日内只计一次，多个板块触发同一轮行情仍可能相关。覆盖区间来自定向补录，不能外推到整个五年。</p>
+<details><summary>查看逐笔预测修正与同行对照</summary><div id="revisionEvents"></div></details>
+</div></section>
 <div id="trialBody">
 <section class="card exitCard"><h3>入场复盘 · P0.1</h3><div id="trialCohort"></div>
 <p>同一笔模拟交易按开盘到开盘计算，双边各扣 0.1%。2026 年分组是事后诊断。</p>

@@ -237,6 +237,77 @@ async function showEntryLab(){
  }catch{html('trialBody',empty('入场实验与行情批次不一致，暂不展示结果。'))}
 }
 
+async function showFactors(){
+ try{
+  const f=await read('study-factors');
+  if(f.asof!==data.asof||review?.asof!==data.asof||review?.factorLab?.version!==f.version)throw Error('stale');
+  const label={tail:'最差四分之一均值',excess:'相对沪深300',drawdown:'平均最大回撤'};
+  const note={E001:'90 日盈利预测下修至少 10% 时跳过。',E002:'MA20 上方成分占比在 5 日内回升至少 15 个百分点时保留。',E003:'当日成分股等权表现落后指数至少 1 个百分点时跳过。',E004:'90 日价格下跌且盈利预期上调时保留。',E005:'预期盈利下调 20% 后，远期 PE 仍不超过同一组股票的 PE-TTM 时保留。'};
+  const fmt=v=>Number.isFinite(v)?num(v*100,2)+'%':'—';
+  const company=code=>data.sectors.find(s=>s.code===code)?.name||code;
+  const rule=el('factorRule'),sample=el('factorSample');
+  html('factorRule',Object.entries(f.tests).map(([id,t])=>'<option value="'+id+'">'+id+' '+t.name+'</option>').join(''));
+  const all=Object.values(f.tests);
+  html('factorCoverage',table(['实验','观察期','可比 / 入场','缺数据','未成熟','触发 / 未触发','波次','前瞻可比'],all.map(t=>[t.key+' '+t.name,t.h+' 日',t.comparable+' / '+t.total,t.missing,t.pending,t.yes.n+' / '+t.no.n,t.waves,f.forward.tests[t.key].comparable])));
+  function drawFactor(){
+   const k=rule.value,t=f.tests[k],ff=f.forward.tests[k],h=t.h;
+   const warn=!t.contrast?'缺少可比较的触发组或未触发组。':Math.min(t.yes.n,t.no.n)<4?'至少一组少于四笔，仅作个例观察。':'已查看的历史样本，仍需独立验证。';
+   html('factorOutcome','<p>'+note[k]+'观察期 '+h+' 个交易日，缺数剔除，跳过的资金按现金零收益计。</p>'+
+    '<div class="factorCompare">'+[['条件触发',t.yes],['未触发',t.no]].map(([title,r])=>
+    '<div><small>'+title+' · '+r.n+' 笔</small><b>'+fmt(r[t.metric])+'</b><small>'+label[t.metric]+'</small></div>').join('')+'</div>'+
+    grid([['原策略均值',fmt(t.original)],['筛选后均值',fmt(t.screened)],['分波变化 · 百分点',edge(t.waveGain)],['分波样本',t.waves],['校正 p 值',num(t.test.adjusted,3)],['前瞻可比',ff.comparable]])+
+    '<p class="amber">'+warn+'</p>');
+   const subset=sample.value,rows=subset==='today'?Object.values(f.current):subset==='forward'?f.forward.entries:subset==='entries'?f.entries:f.anchors.filter(r=>r.signal===subset);
+   const state=r=>r.flags[k]==null?'数据不足':r.flags[k]?'触发':'未触发';
+   const detail=[...rows].sort((a,b)=>b.signal.localeCompare(a.signal)).map(r=>{
+    const v=r.outcomes?.[h];
+    return [company(r.code),date(r.signal),state(r),fmt(r.revision),pct(r.matchedWeight),r.pairs,edge(r.delta),edge(r.spread),pct(r.price90),num(r.trailing),num(r.forward),num(r.stress),pct(r.peWeight),v?fmt(v.net):'—',v?fmt(v.excess):'—',v?fmt(v.drawdown):'—']
+   });
+   html('factorRows',detail.length?table(['板块','信号日',k,'盈利修正','配对权重','股票数','宽度变化¹','等权差¹','90 日涨跌','PE-TTM','远期 PE','压力 PE','估值权重',h+' 日净收益','超额','最大回撤'],detail):empty('本组尚无可核验记录。'));
+   el('sampleNote').textContent=({today:'最新截面仅展示因子状态，不能据此认定已发出买点。',entries:'只列原 P0.1 模拟入场，含未成熟项。',forward:'只列首次实时归档的记录。'}[subset]||'指定日期用于独立对照，未计入上方实验结果。')+' ¹ 单位为百分点。上方统计始终使用历史 P0.1 入场样本。';
+  }
+  rule.onchange=sample.onchange=drawFactor;drawFactor();
+  html('factorChecks',table(['观察日','目标财年','日期缺口','最长无记录','日期检验'],Object.entries(f.checks).sort(([a],[b])=>b.localeCompare(a)).map(([d,s])=>[date(d),s.fiscal,s.missingDays+' 日',s.longestGap+' 日',s.ready?'通过':'不可用']))+
+   '<p>统计过去 210 个自然日的请求完整性。报告日、更新时间均须早于截点。匹配次年净利润时要求每股至少两家同机构配对，至少 10 股、权重达到 70%。估值只用正盈利且数据齐全的相同成分，权重达到 80%。历史修订仍可能影响复算。</p>');
+ }catch{html('factorBody',empty('因子数据缺失或与行情日期不匹配。暂不显示旧批次结果。'))}
+}
+
+let paintRevision=()=>{};
+async function showRevisions(){
+ try{
+  const r=await read('study-revisions');
+  if(data.asof!==r.asof||review?.revisionScan?.version!==r.version||review.asof!==r.asof)throw Error('stale');
+  const name=code=>data.sectors.find(s=>s.code===code)?.name||code;
+  const n=el('revisionCode'),w=el('revisionSpan');
+  html('revisionCode',Object.keys(r.series).map(k=>'<option value="'+k+'">'+name(k)+'</option>').join(''));
+  html('revisionSpan',r.spans.map((s,j)=>[s,j]).reverse().map(([s,j])=>'<option value="'+j+'">'+date(s.start)+' 至 '+date(s.end)+'</option>').join(''));
+  paintRevision=()=>{
+   const s=r.spans[Number(w.value)];
+   if(!s){html('revisionChart',empty('连续预测历史不足'));return}
+   const series=new Map(r.series[n.value]);
+   const known=r.days;
+   const dates=known.filter(t=>t>=s.start&&t<=s.end);
+   const values=dates.map(t=>[t,series.has(t)?100*series.get(t):null]);
+   const count=values.filter(v=>v[1]!=null).length;
+   el('revisionCaption').textContent=name(n.value)+' · 达标 '+count+' / '+s.n+' 个交易日 · 只展示匹配覆盖达标数据。跨年切换到下一预测财年。';
+   if(count<2){html('revisionChart',empty('本区间有效预测不足两期'));return}
+   const lines=[[dates.map(t=>[t,-10]),'#d59969','下修 10%'],[dates.map(t=>[t,0]),'#8394b0','不变']];
+   for(const year of new Set(dates.map(t=>t.slice(0,4)))){
+    const segment=values.filter(([t])=>t.startsWith(year));
+    if(segment.some(([,v])=>v!==null))lines.push([segment,lines.length===2?'#5ce0ca':'#98bcff','预测 '+(Number(year)+1)+' 年 · 修正（%）'])
+   }
+   chart('revisionChart',lines);
+  };
+  n.onchange=w.onchange=paintRevision;paintRevision();
+  const rows=Object.entries(r.tests);
+  html('revisionTable',table(['假设','盈利 / 成熟','波次','待观察','平均收益','平均超额','最差四分之一均值','同期可对照','减同期对照¹'],rows.map(([k,s])=>[k,ratio(s.wins,s.n),s.waves,s.pending,pct(s.net),pct(s.excess),pct(s.tail),s.matched,edge(s.difference)])));
+  html('revisionEvents',table(['日期','板块','假设','盈利修正','120 日净收益','沪深300超额','同日对照组'],rows.flatMap(([k,s])=>s.events.map(e=>[date(e.signal),name(e.code),k,pct(e.revision),e.result?pct(e.result.net):'未成熟或缺行情',pct(e.result?.excess),pct(e.control)])).sort((a,b)=>b[0].localeCompare(a[0]))));
+  const live=r.forward.tests;
+  html('revisionLive','<p class="amber">实时留档 '+r.forward.observed+' 日 · E001 已成熟 '+live.E001.n+' 笔，待观察 '+live.E001.pending+' 笔 · E004 已成熟 '+live.E004.n+' 笔，待观察 '+live.E004.pending+' 笔。与上方历史扫描分开计算。</p>');
+  el('revisionSummary').textContent='共 '+r.sessions+' 个具备连续预测窗口的交易日。E001 检查盈利下修至少 10% 后的风险，E004 检查股价下跌但盈利上调后的表现。以下为触发后持有 120 日的历史结果，独立于 P0.1。';
+ }catch{html('revisionBody',empty('连续预测历史尚未同步。'))}
+}
+
 async function init(){
  [data,ledger,review]=await Promise.all([read('radar'),read('radar-days'),read('radar-review').catch(()=>null)]);
  if(data.schema!==1||!ledger[data.asof])throw Error('schema');
@@ -249,7 +320,7 @@ async function init(){
  el('sellSector').onchange=async()=>{const s=data.sectors.find(s=>s.code===el('sellSector').value);await select(s);if(s===sector)el('sell').scrollIntoView()};
  el('profitSource').onchange=drawProfits;el('profitScope').onchange=drawProfits;
  el('sellRule').onchange=exitDraw;sellOverview();
- await Promise.all([select(data.sectors[0]),showEntryLab()]);window.addEventListener('resize',()=>{draw();widthDraw()});
- if(['#sell','#profit','#lab'].includes(location.hash))el(location.hash.slice(1)).scrollIntoView()
+ await Promise.all([select(data.sectors[0]),showEntryLab(),showFactors(),showRevisions()]);window.addEventListener('resize',()=>{draw();widthDraw();paintRevision()});
+ if(['#sell','#profit','#lab','#factors','#revisions'].includes(location.hash))el(location.hash.slice(1)).scrollIntoView()
 }
 init().catch(()=>el('notice').textContent='暂时无法核对聚合数据，请稍后刷新。未使用任何演示数据。')
