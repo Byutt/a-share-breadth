@@ -1,9 +1,9 @@
 """Build a separate encrypted forecast archive for already identified research dates."""
 import json
 from pathlib import Path
-from radar.source import day,open_cache,save_cache,positive
+from radar.source import day,open_cache,save_cache
 from radar.panel import reports
-from radar.extra import daily_snapshot
+from radar.extra import daily_snapshot,save_multiples
 
 def requested():
     data=json.loads(Path("data/study-lab.json").read_text())
@@ -54,9 +54,9 @@ def warm(db,targets):
     for d in targets:
         rows=[row for t in dates_for(d) for row in loaded[t]]
         print("Archive coverage",d,len(rows),sum(r[4]<d for r in rows),flush=True)
-        if d not in archive["caps"]:
+        if d not in archive["caps"] or d not in archive.get("ttm",{}):
             raw=daily_snapshot(db,d)
-            archive["caps"][d]={k:positive(r["total_mv"]) for k,r in raw.items()}
+            save_multiples(archive,d,raw)
     save_cache(db)
     print("Archive complete",len(targets),len(needed),sum(len(loaded[d]) for d in needed))
 

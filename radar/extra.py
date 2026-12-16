@@ -47,7 +47,7 @@ def extended(db,budget):
         try:
             by_code=daily_snapshot(db,d)
             if d==last:
-                db["caps"]={d:{s:positive(r["total_mv"]) for s,r in by_code.items()}}
+                save_multiples(db,d,by_code)
         except Exception as e:
             print("proxy stopped",type(e).__name__)
             break
@@ -70,3 +70,24 @@ def extras(db,code,w,d):
         if sum(w[s] for s in common)>=75 and sum(credit[b][s] for s in common)>0:
             result["credit5"]=sum(credit[a][s] for s in common)/sum(credit[b][s] for s in common)-1
     return result
+
+def save_multiples(store,d,raw):
+    store.setdefault("ttm",{})[d]={s:positive(v["pe_ttm"]) for s,v in raw.items()}
+    store.setdefault("caps",{})[d]={s:positive(v["total_mv"]) for s,v in raw.items()}
+
+def matched_multiples(db):
+    # Upgrade older snapshots that contained only market caps, never price levels.
+    archive=db.get("forecastArchive",{})
+    latest=db["cal"][-1]
+    todo=[(archive,t) for t in sorted(archive.get("caps",{})) if t not in archive.get("ttm",{})]
+    if latest not in db.get("ttm",{}):
+        todo.append((db,latest))
+    for store,t in todo:
+        try:
+            save_multiples(store,t,daily_snapshot(db,t))
+        except Exception as exc:
+            print("Matched valuation unavailable",t,type(exc).__name__)
+            break
+    for key in ("ttm","caps"):
+        db[key]={d:m for d,m in db.get(key,{}).items() if d==latest}
+    print("Matched valuation dates",len(archive.get("ttm",{})),len(db.get("ttm",{})))
