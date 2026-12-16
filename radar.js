@@ -300,8 +300,13 @@ async function showRevisions(){
   };
   n.onchange=w.onchange=paintRevision;paintRevision();
   const rows=Object.entries(r.tests);
+  const includesAnchor=e=>e.result?['20240924','20250407'].filter(t=>e.signal<t&&t<e.result.exit):[];
+  const mature=r.tests.E004.events.filter(e=>e.result);
+  const overlap=mature.filter(e=>includesAnchor(e).length);
+  const revise=x=>Number.isFinite(x)?num(100*x,4)+'%':'—';
+  el('eventOverlap').textContent=mature.length?'E004 已成熟 '+mature.length+' 笔，持有期跨过两个指定日期之一的有 '+overlap.length+' 笔。剔除这些案例后剩 '+(mature.length-overlap.length)+' 笔。盈利上调只要求大于零，微小修正也会触发。':'E004 尚无成熟案例。';
   html('revisionTable',table(['假设','盈利 / 成熟','波次','待观察','平均收益','平均超额','最差四分之一均值','同期可对照','减同期对照¹'],rows.map(([k,s])=>[k,ratio(s.wins,s.n),s.waves,s.pending,pct(s.net),pct(s.excess),pct(s.tail),s.matched,edge(s.difference)])));
-  html('revisionEvents',table(['日期','板块','假设','盈利修正','120 日净收益','沪深300超额','同日对照组'],rows.flatMap(([k,s])=>s.events.map(e=>[date(e.signal),name(e.code),k,pct(e.revision),e.result?pct(e.result.net):'未成熟或缺行情',pct(e.result?.excess),pct(e.control)])).sort((a,b)=>b[0].localeCompare(a[0]))));
+  html('revisionEvents',table(['日期','板块','假设','盈利修正','120 日净收益','沪深300超额','同日对照组','最大回撤','持有期内指定日期'],rows.flatMap(([k,s])=>s.events.map(e=>[date(e.signal),name(e.code),k,revise(e.revision),e.result?pct(e.result.net):'未成熟或缺行情',pct(e.result?.excess),pct(e.control),pct(e.result?.drawdown),e.result?(includesAnchor(e).map(date).join('、')||'无'):'—'])).sort((a,b)=>b[0].localeCompare(a[0]))));
   const live=r.forward.tests;
   html('revisionLive','<p class="amber">实时留档 '+r.forward.observed+' 日 · E001 已成熟 '+live.E001.n+' 笔，待观察 '+live.E001.pending+' 笔 · E004 已成熟 '+live.E004.n+' 笔，待观察 '+live.E004.pending+' 笔。与上方历史扫描分开计算。</p>');
   el('revisionSummary').textContent='共 '+r.sessions+' 个具备连续预测窗口的交易日。E001 检查盈利下修至少 10% 后的风险，E004 检查股价下跌但盈利上调后的表现。以下为触发后持有 120 日的历史结果，独立于 P0.1。';

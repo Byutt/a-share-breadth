@@ -87,6 +87,8 @@ with sync_playwright() as pw:
   assert '创业板指' in p.locator('#revisionCaption').inner_text()
   p.locator('summary').filter(has_text='查看逐笔预测修正').click()
   assert p.locator('#revisionEvents table').is_visible()
+  assert '持有期内指定日期' in p.locator('#revisionEvents thead').inner_text()
+  assert 'E004' in p.locator('#eventOverlap').inner_text()
   assert p.evaluate('document.body.scrollWidth')<=w+1
   print('Verified factor lab',w)
   assert not errors,errors
