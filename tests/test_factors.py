@@ -78,3 +78,24 @@ class FactorTests(unittest.TestCase):
         with patch("scripts.forecast_pack.reports",side_effect=[ValueError("pagination repeated"),None,None]):
             capture(a,self.days[:2])
         self.assertEqual(set(a["reports"]),set(self.days[:2]))
+
+    def test_consecutive_windows(self):
+        from radar.rolling import eligible_days
+        self.assertEqual(eligible_days([self.d],self.arc["reports"]),[self.d])
+        del self.arc["reports"][self.days[70]]
+        self.assertEqual(eligible_days([self.d],self.arc["reports"]),[])
+
+    def test_calendar_peers_and_lockout(self):
+        from radar.rolling import scan
+        from radar.factor_lab import VERSION
+        code,peer=CODES[0],CODES[1]
+        days=[day(self.d,k) for k in range(-210,242)]
+        cal=days[210:]
+        cache={t:{code:-.11,peer:0.02} for t in cal}
+        db=dict(cal=cal,prices={k:{d:[100,100] for d in cal} for k in (code,peer,BENCH)},
+                forecastArchive={"reports":dict.fromkeys(days,[])},rollingRevision={VERSION:cache})
+        db["prices"][code][cal[121]][0]=80.
+        x=scan(db,self.d)["tests"]["E001"]
+        self.assertEqual((x["n"],x["pending"],x["waves"],x["matched"]),(2,1,2,2))
+        self.assertEqual(x["events"][1]["signal"],cal[120])
+        self.assertAlmostEqual(x["events"][0]["result"]["net"],.8*.999**2-1)

@@ -139,7 +139,7 @@ def generate(db):
     if d not in ledger or ledger[d].get("version")!=VERSION:
         ledger[d]=observation
     from radar.review import review,markdown,frac
-    from radar import lab,factor_lab
+    from radar import lab,factor_lab,rolling
     report=review(sectors,ledger,db)
     report["sellAudit"]=combine(valid,db["cal"])
     report["sellChecks"]=annual(valid)
@@ -161,12 +161,15 @@ def generate(db):
         if k not in ("E002","E003"):
             report["experiments"][k].update(samples=info["yes"]["n"],
                 status="入场样本对照，未晋级" if info["contrast"] else "缺少可比分组")
+    roll=rolling.scan(db,first)
+    report["revisionScan"]=rolling.brief(roll)
+    dump(ROOT/"study-revisions.json",roll)
     dump(ROOT/"study-factors.json",factors)
     for key,n in (("E009",research["E009"]["20"]["wave"]["n"]),("E010",research["E010"]["summary"]["n"])):
         report["experiments"][key].update(samples=n,status="历史波次，前瞻观察中")
     dump(ROOT/"study-lab.json",research)
     dump(ROOT/"radar-review.json",report)
-    (ROOT/"latest.md").write_text(markdown(sectors,d,report)+lab.markdown(research,frac)+factor_lab.markdown(factors,frac))
+    (ROOT/"latest.md").write_text(markdown(sectors,d,report)+lab.markdown(research,frac)+factor_lab.markdown(factors,frac)+rolling.markdown(roll,frac))
     dump(history,ledger)
     for s in valid:
         dump(ROOT/("study-exits-"+s["code"]+".json"),dict(asof=d,code=s["code"],**s.pop("exits")))
@@ -210,5 +213,7 @@ if __name__=="__main__":
     from radar.extra import matched_multiples
     extended(db,3 if os.getenv("GITHUB_EVENT_NAME")=="push" else 28)
     matched_multiples(db)
-    save_cache(db)
+    from radar.rolling import archive_live
+    archive_live(db)
     generate(db)
+    save_cache(db)

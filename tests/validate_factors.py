@@ -63,6 +63,22 @@ def validate(root):
                 close(x["screened"],mean(e["outcomes"][h]["net"] if e["flags"][k]==(k not in ("E001","E003")) else 0 for e in eligible))
             else:
                 assert x["original"] is None and x["screened"] is None
+    scan=read("study-revisions")
+    inspect(scan)
+    assert scan["asof"]==f["asof"] and scan["version"]==f["version"]
+    assert scan["sessions"]==sum(s["n"] for s in scan["spans"])
+    lookup={k:dict(v) for k,v in scan["series"].items()}
+    for r in f["entries"]+f["anchors"]:
+        if r["signal"]<"20261216":
+            close(r["revision"],lookup.get(r["code"],{}).get(r["signal"]))
+    for k,x in scan["tests"].items():
+        assert len(x["events"])==x["n"]+x["pending"]
+        assert x["waves"]<=x["n"] and x["matched"]<=x["n"]
+        for e in x["events"]:
+            close(e["revision"],lookup[e["code"]][e["signal"]])
+            if e["result"]:
+                assert e["signal"]<e["result"]["exit"]<=scan["asof"]
+    print("Verified rolling revisions",scan["sessions"])
     print("Verified factor inputs, cutoffs and paired net returns",f["asof"],len(old),len(f["anchors"]))
 
 if __name__=="__main__":
