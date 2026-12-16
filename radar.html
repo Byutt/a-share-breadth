@@ -13,6 +13,7 @@
 <section class="heading"><div><small>RESEARCH &nbsp; / &nbsp; A-SHARES</small><h1>科技买点雷达</h1></div><div class="date"><small>行情截至</small><strong id="asof">—</strong></div></section>
 <aside id="notice" role="status">正在核对最新研究批次…</aside>
 <div id="content" hidden>
+<div class="jump"><a href="#lab">入场实验与近期复盘 ↓</a></div>
 <div class="title"><h2 id="universe">板块监测</h2><label>评分版本 <select id="model"><option>V1</option><option>V2</option></select></label></div>
 <div id="boards"></div>
 <div class="title" id="research"><h2 id="selected"></h2><small id="code"></small></div>
@@ -36,6 +37,16 @@
 <div id="sellDetail" aria-live="polite"></div></section>
 <section class="card exitCard"><h3>成分股宽度与指定窗口</h3><div id="widthPlot"></div><div id="anchorWidth"></div><div id="context"></div></section>
 <div class="title" id="lab"><h2>模型实验室</h2><small id="version"></small></div>
+<div id="trialBody">
+<section class="card exitCard"><h3>入场复盘 · P0.1</h3><div id="trialCohort"></div>
+<p>同一笔模拟交易按开盘到开盘计算，双边各扣 0.1%。2026 年分组是事后诊断。</p>
+<div class="row"><h3>E009 · 等五天再确认</h3><label>原持有期 <select id="trialDays"><option value="20">20 日</option><option value="60">60 日</option><option value="120">120 日</option><option value="240">240 日</option></select></label></div>
+<p>信号后第 5 日收盘，板块上涨且跑赢沪深300，次日开盘入场。未通过则留现金。主检验为 20 日，其他期限只作敏感性检查。</p>
+<div id="trialGrid"></div><details><summary>逐笔查看确认结果与成分股宽度</summary><div id="trialTrades"></div></details><details><summary>去掉任一波后，结果还成立吗？</summary><div id="omitWaves"></div></details></section>
+<section class="card exitCard"><h3>E010 · 多板块同步修复</h3>
+<p>过去五日站上 MA20 的指数比例最低不超过 25%，今日较低点回升至少 25 个百分点且沪深300上涨。至少六个可用指数，次日开盘等资金模拟买入，持有 60 日。</p>
+<div id="syncStats"></div><details><summary>信号日期与后续表现</summary><div id="syncTrades"></div></details></section>
+<section class="card exitCard"><h3>前瞻检验 · 与历史试算分开</h3><div id="trialLive"></div></section></div>
 <section class="card"><h3>正式基准 V1 &nbsp; / &nbsp; 挑战者 V2</h3><div id="compare"></div><div id="fold"></div><details><summary>候选实验 · 尚未通过独立样本验证</summary><div id="exp"></div></details></section>
 </div>
 <footer id="footer"></footer>

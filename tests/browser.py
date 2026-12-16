@@ -48,5 +48,21 @@ with sync_playwright() as pw:
   assert p.locator('#profitMap details').count()==2
   assert p.evaluate('document.body.scrollWidth') <= w+1
   print('Verified exit dashboard',w)
+  p.wait_for_selector('#trialCohort table')
+  assert p.locator('#trialCohort tbody tr').count()==2
+  for h in ('20','60','120','240'):
+   p.select_option('#trialDays',h)
+   assert h+' 个交易日内' in p.locator('#trialGrid').inner_text()
+  assert p.locator('#syncStats table').count()==2
+  assert '前瞻 E009' in p.locator('#trialLive').inner_text()
+  p.locator('summary').filter(has_text='逐笔查看确认结果').click()
+  assert p.locator('#trialTrades table tbody tr').count()>0
+  assert p.evaluate('document.body.scrollWidth') <= w+1
+  p.select_option('#trialDays','20')
+  assert p.locator('.returnBars i').count()==3
+  p.locator('summary').filter(has_text='去掉任一波').click()
+  assert p.locator('#omitWaves tbody tr').count()>1
+  assert p.evaluate('document.body.scrollWidth') <= w+1
+  print('Verified entry lab',w)
   assert not errors,errors
   p.close()

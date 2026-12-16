@@ -197,6 +197,46 @@ async function select(s){
   draw()
  }catch{if(id===nonce)html('chart',empty('研究批次不一致或下载失败，请稍后刷新。'))}
 }
+async function showEntryLab(){
+ try{
+  const x=await read('study-lab');
+  if(x.asof!==data.asof||x.version!==review?.entryLab?.version||x.asof!==review.asof)throw Error('batch');
+  const n=code=>data.sectors.find(s=>s.code===code)?.name||code;
+  const fixed=x.E009[20],y=x.E010,f=x.forward;
+  const precision=v=>Number.isFinite(v)?num(v*100,2)+'%':'—';
+  const vals=v=>['original','market','relative','delay','selected'].map(k=>precision(v[k]));
+  const period=el('trialDays');
+  function figure(w){
+   const bars=[['原策略',w.original],['一律等五日',w.delay],['确认后入场',w.selected]];
+   if(bars.some(([,v])=>!Number.isFinite(v)))return '';
+   const max=Math.max(...bars.map(([,v])=>Math.abs(v)),.0001);
+   return '<div class="returnBars" aria-label="按波次等权的收益比较">'+bars.map(([name,v])=>{
+    const width=49*Math.abs(v)/max;
+    return '<div><span>'+name+'</span><div><i style="background:var('+(v>=0?'--mint':'--gold')+');width:'+width+'%;left:'+(v<0?50-width:50)+'%"></i></div><b>'+precision(v)+'</b></div>'
+   }).join('')+'</div>'
+  }
+  function paint(){
+   const h=period.value,r=x.E009[h],w=r.wave;
+   html('trialGrid',grid([['已到期入场',r.n],['信号日期',r.dates],['合并波次',w.n],['通过确认',r.passed],['避开亏损',r.avoided],['错过盈利',r.missed]])+
+    figure(w)+'<p>各方案同日结算。确认方案比原策略平均变化 '+edge(w.gain)+' 个百分点，比一律等五日变化 '+edge(w.filterGain)+' 个百分点。两项按波次等权。</p>'+
+    table(['信号期','笔数','原策略','沪深300','板块减基准','一律等五日','确认后入场'],
+      [...r.groups.map(g=>[(g.last===g.first?date(g.first):date(g.first)+' 至 '+date(g.last)),g.n,...vals(g)]),['全部逐笔',r.n,...vals(r)],['按波次等权',r.n,...vals(w)]],'按波次等权')+
+    '<p>以首个信号为起点，'+h+' 个交易日内的信号算一波。同一波先按笔平均，再对波次平均。板块与基准的收益差不能证明涨跌原因。</p>');
+   html('omitWaves',w.omitWave?.length?table(['排除的波次起点','确认减原策略¹','确认减等待¹'],w.omitWave.map(a=>[date(a.first),edge(a.gain),edge(a.filterGain)]))+'<p>¹ 单位为百分点。每次完整去掉一波，再复算剩余波次的平均差。正负号翻转表示结论受单一波次影响。</p>':empty('波次数不足。'));
+   html('trialTrades',table(['信号日','板块','五日确认','原策略','沪深300','涨跌差','等五日','确认方案','MA20 宽度 前5日 / 当日 / 后5日'],[...x.entries].reverse().map(a=>[date(a.signal),n(a.code),a.passed==null?'等待':a.passed?'通过':'跳过',...vals(a.windows[h]||{}),a.width.map(pct).join(' / ')])));
+  }
+  period.onchange=paint;paint();
+  html('trialCohort',table(['20 日复盘','盈利 / 笔数','平均收益','沪深300','超额','波次'],[['2026 年前',x.cohorts.before2026],['2026 年起',x.cohorts.since2026]].map(([label,a])=>[label,ratio(a.wins,a.n),precision(a.original),precision(a.market),precision(a.relative),a.wave.n])));
+  html('syncStats',table(['60 日复盘','盈利 / 样本','平均收益','收益中位数','平均超额','跑赢基准'],[['全部信号',y.summary],['剔除两窗口',y.outside],['所有时点',y.background]].map(([label,a])=>[label,ratio(a.wins,a.n),precision(a.net),precision(a.median),precision(a.excess),ratio(a.beat,a.n)]))+
+   '<p>剔除 2024-09-24 与 2025-04-07 前后各 60 个交易日的信号。所有时点的持有区间重叠，仅用于比较市场背景。</p>'+
+   table(['指定日期','首次满足','冷却后信号','滞后交易日','拦截它的上次信号','两信号相距'],Object.entries(y.anchors).map(([d,a])=>[date(d),date(a.firstRaw),date(a.signal),a.lag??'—',date(a.blockedBy),a.gap==null?'—':a.gap+'日']))+
+   '<p>只查指定日期起 10 个交易日内的反应。晚于当日触发不能算作当天识别。</p>');
+  html('syncTrades',table(['信号日','指数数','五日低点','当日比例','退出日','组合收益','同期超额'],[...y.events].reverse().map(a=>[date(a.signal),a.codes.length,pct(a.low),pct(a.level),date(a.result?.exit),precision(a.result?.net),precision(a.result?.excess)])));
+  html('trialLive',grid([['开始留档',date(f.since)],['待五日确认',f.waiting],['缺确认记录',f.missingConfirm],['前瞻 E009 波次',f.E009.wave.n],['前瞻 E010 成熟',f.E010.n],['规则晋级','暂缓']])+
+    '<p>历史结果单独展示。三项单侧符号检验校正后 p 值为 E009 对原策略 '+num(fixed.wave.vsOriginal.adjusted,3)+'、对等待组 '+num(fixed.wave.vsDelay.adjusted,3)+'、E010 对沪深300 '+num(y.summary.test.adjusted,3)+'。样本可能相关，历史已查看，不能据此认定有效。</p>');
+ }catch{html('trialBody',empty('入场实验与行情批次不一致，暂不展示结果。'))}
+}
+
 async function init(){
  [data,ledger,review]=await Promise.all([read('radar'),read('radar-days'),read('radar-review').catch(()=>null)]);
  if(data.schema!==1||!ledger[data.asof])throw Error('schema');
@@ -209,7 +249,7 @@ async function init(){
  el('sellSector').onchange=async()=>{const s=data.sectors.find(s=>s.code===el('sellSector').value);await select(s);if(s===sector)el('sell').scrollIntoView()};
  el('profitSource').onchange=drawProfits;el('profitScope').onchange=drawProfits;
  el('sellRule').onchange=exitDraw;sellOverview();
- await select(data.sectors[0]);window.addEventListener('resize',()=>{draw();widthDraw()});
- if(['#sell','#profit'].includes(location.hash))el(location.hash.slice(1)).scrollIntoView()
+ await Promise.all([select(data.sectors[0]),showEntryLab()]);window.addEventListener('resize',()=>{draw();widthDraw()});
+ if(['#sell','#profit','#lab'].includes(location.hash))el(location.hash.slice(1)).scrollIntoView()
 }
 init().catch(()=>el('notice').textContent='暂时无法核对聚合数据，请稍后刷新。未使用任何演示数据。')
