@@ -6,7 +6,8 @@ from radar.source import day,query,positive,open_cache,save_cache,UNIVERSE,BENCH
 
 def constituents(db,code,d):
     hist=db.get("weights",{}).get(code,{})
-    cutoff=max((t for t in hist if day(d,-50)<=t<d),default=None)
+    lower=day(d,-50)
+    cutoff=max((t for t in hist if lower<=t<d),default=None)
     return cutoff,hist.get(cutoff,{})
 
 def reports(db,a,b):
@@ -117,7 +118,7 @@ def consensus(db,d,w):
 def breadth(db,d,w):
     days=db["cal"]
     i=days.index(d)
-    m=db.get("market",{})
+    m={**db.get("sample",{}),**db.get("market",{})}
     if not w or not m.get(d):
         return {}
     today=m[d]
@@ -127,7 +128,7 @@ def breadth(db,d,w):
         return out
     out["up"]=mean(today[s][0]>0 for s in active)
     out["equal"]=mean(today[s][0] for s in active)
-    total=sum(v[1] for v in today.values())
+    total=sum(v[1] for v in today.values()) if d in db.get("market",{}) else None
     out["amountShare"]=sum(today[s][1] for s in active)/total if total else None
     for n in (20,60,250):
         window=days[i-n+1:i+1]
@@ -161,3 +162,21 @@ if __name__=="__main__":
         d=db["cal"][-1]
         t,w=constituents(db,code,d)
         print(code,t,len(w),consensus(db,d,w)["count"],breadth(db,d,w).get("n60"))
+
+def environment(db,d,w):
+    """Lagged proxies, isolated from the official score ledger."""
+    cal=db["cal"]
+    j=cal.index(d)
+    rates=db.get("rates",{})
+    plans=db.get("plans",{})
+    out={}
+    if j>=21 and cal[j-1] in rates and cal[j-21] in rates:
+        change=100*(mean(rates[cal[j-1]])-mean(rates[cal[j-21]]))
+        out.update(rateAsOf=cal[j-1],changeBP=change,macro=max(0,min(100,50-change)))
+    a,b=day(d,-60),day(d,-30)
+    if w and plans.get("from","99999999")<=a and plans.get("through","")>=day(d,-1):
+        def share(x,y):
+            return sum(w[s] for s in {s for t,s in plans["events"] if x<=t<y and s in w})/100
+        old,new=share(a,b),share(b,d)
+        out.update(planShare=new,previousShare=old,catalyst=max(0,min(100,50+500*(new-old))))
+    return out

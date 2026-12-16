@@ -1,0 +1,57 @@
+import unittest
+from radar.exits import audit, alerts, event, major_peaks, overlay, window, combine
+from radar.panel import environment, breadth
+from radar.source import day
+from radar.backtest import simulate
+
+class ExitTests(unittest.TestCase):
+    def test_no_future(self):
+        c=[100.]*60+[110.,99.,97.]+[88.]*58+[135.]*180
+        d=list(range(len(c)))
+        self.assertEqual(major_peaks(c,60),[60])
+        self.assertEqual(major_peaks(c[:120],60),[])
+        self.assertEqual(alerts(c,60)[0],62)
+        for n in (61,62,63,90,139,220):
+            self.assertEqual(alerts(c[:n],60),[t for t in alerts(c,60) if t<n])
+        o=c.copy()
+        o[63]=96.
+        e=event(d,o,c,63)
+        self.assertEqual((e["signal"],e["exit"]),(62,63))
+        self.assertFalse(e["windows"]["60"]["good"])
+        self.assertTrue(e["windows"]["20"]["good"])
+        self.assertIsNone(event(d[:63],o[:63],c[:63],63)["exit"])
+        self.assertIsNone(window(o,c[:122],63,60))
+        self.assertAlmostEqual(window(o,c,63,60)["edge"],.999**2-135/96)
+        self.assertFalse(window([100.],[99.9],0,1)["good"])
+    def test_overlay(self):
+        d=list(range(160))
+        o=[100.]*160
+        c=[100.]*160
+        c[123]=80
+        self.assertAlmostEqual(overlay(d,o,c,60,{64})["total"],.999**3*100/80-1)
+        self.assertAlmostEqual(overlay(d,o,c,60,set())["total"],-.001)
+    def test_audit(self):
+        d=[day("20220101",j) for j in range(300)]
+        c=[100.]*60+[110.,99.,97.]+[88.]*237
+        o=c.copy()
+        o[63]=95.
+        tests={k:simulate(d,o,c,c,60,k) for k in ("hold","P0.1","MA60")}
+        x=audit(d,o,c,60,tests)
+        self.assertEqual(x["peaks"][0]["hits"]["E008"]["lag"],3)
+        self.assertTrue(x["peaks"][0]["hindsight"]["good"])
+        agg=combine([dict(start=d[60],exits=x,full=True)]*2,d)["E008"]
+        self.assertEqual((agg["wins"],agg["clusters"],agg["hits"]),(2,1,2))
+        y=audit(d,[None]*len(d),c,60,{})
+        self.assertFalse(y["available"])
+        self.assertIsNone(y["peaks"][0]["hindsight"])
+    def test_lagged_environment(self):
+        cal=[day("20260101",j) for j in range(100)]
+        d=cal[-1]
+        db=dict(cal=cal,sample={t:{"x":[.01,None]} for t in cal},
+                rates={d:[2,8],cal[-2]:[2,2],cal[-22]:[2.1,2.1]},
+                plans={"from":cal[0],"through":cal[-2],"events":[[d,"A"],[cal[-2],"x"],[cal[-3],"x"]]})
+        x=environment(db,d,{"A":95,"x":5})
+        self.assertAlmostEqual(x["changeBP"],-10)
+        self.assertEqual(x["planShare"],.05)
+        self.assertIsNone(breadth(db,d,{"x":100})["amountShare"])
+        self.assertEqual(breadth(db,d,{"x":100})["ma60"],1.)

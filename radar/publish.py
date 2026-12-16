@@ -5,7 +5,8 @@ from pathlib import Path
 from statistics import mean
 from radar.source import daily,CN, UNIVERSE, BENCH, day, open_cache, refresh, save_cache
 from radar.backtest import forward,split_diagnostics,simulate, snapshot, rank, validation, outcomes, dip
-from radar.panel import constituents, breadth, consensus, fill
+from radar.exits import audit as exit_audit, combine
+from radar.panel import environment, constituents, breadth, consensus, fill
 from radar.extra import extended,extras
 from radar.models import VERSION, WEIGHTS, EXPERIMENTS, factors
 
@@ -54,8 +55,15 @@ def sector(db,code,first,ledger=None):
     earn=consensus(db,latest,w)
     research=factors(snap,br,earn)
     research["extra"]=extras(db,code,w,latest)
+    ctx=environment(db,latest,w)
+    research["context"]=ctx
+    if "macro" in ctx and "catalyst" in ctx:
+        proxy=factors(snap,br,earn,ctx["macro"],ctx["catalyst"])["models"]["V2"]
+        if proxy["coverage"]==100:
+            ctx["shadowV2"]=proxy["score"]
     only=any(v is None for v in o[start:])
     if only:
+        research["exits"]=exit_audit(dates,o,c,start,{})
         return dict(name=name,code=code,live=live,fromDate=dates[0],start=dates[start],end=latest,
                     sessions=len(dates)-start,full=False,gaps=len(issues[code]["gaps"]),
                     breaks=len(issues[code]["breaks"]),valuationDays=len(val),
@@ -74,6 +82,7 @@ def sector(db,code,first,ledger=None):
     for v in tests.values():
         if v:
             v["excess"]=v["total"]-(tests["CSI300"]["total"] if not v.get("start") else simulate(dates,bo,b,b,dates.index(v["start"]),"hold")["total"])
+    research["exits"]=exit_audit(dates,o,c,start,tests)
     old=simulate(dates,o,c,b,60,"P0.1")
     sensitivity=[]
     for fee,h in ((.0005,120),(.002,120),(.001,60),(.001,240)):
@@ -123,20 +132,32 @@ def generate(db):
         raise RuntimeError("Core series invalid, withholding publication")
     if ledger and max(ledger)>d:
         raise RuntimeError("Refuse rollback")
-    ledger[d]=dict(version=VERSION,observed=now,rows={s["code"]:{k:s[k] for k in
+    observation=dict(version=VERSION,observed=now,rows={s["code"]:{k:s[k] for k in
         ("models","risk","value","timing","breadth","earnings","dimensions")} for s in valid})
+    if d not in ledger or ledger[d].get("version")!=VERSION:
+        ledger[d]=observation
     from radar.review import review,markdown
     report=review(sectors,ledger,db)
+    report["sellAudit"]=combine(valid,db["cal"])
+    report["sellSectors"]={}
+    for s in valid:
+        x=s["exits"]
+        x["width"]=report["diagnostics"].get(s["code"],{}).pop("width",[])
+        report["sellSectors"][s["code"]]=dict(name=s["name"],full=s["full"],high=x["high"],
+            start=x["start"],peaks=len(x["peaks"]),available=x["available"],
+            rules={k:dict(**r["summary"],hits=r["hits"],eligible=r["peaks"]) for k,r in x["rules"].items()})
+    report["experiments"]["E008"].update(samples=report["sellAudit"]["E008"]["n"],status="历史探索，未晋级")
     dump(ROOT/"radar-review.json",report)
     (ROOT/"latest.md").write_text(markdown(sectors,d,report))
     dump(history,ledger)
     for s in valid:
+        dump(ROOT/("study-exits-"+s["code"]+".json"),dict(asof=d,code=s["code"],**s.pop("exits")))
         if "tests" not in s:
             continue
         dump(ROOT/("study-"+s["code"]+".json"),{k:s.pop(k) for k in ("tests","audit","folds","sensitivity","events","anchors","percentiles","historyTest")})
     dump(OUT,dict(schema=1,asof=d,generated=now,source="Tushare relay",version=VERSION,benchmark=BENCH,
                   commit=os.getenv("GITHUB_SHA"),weights=WEIGHTS,experiments=EXPERIMENTS,
-                  marketDays=len(db.get("market",{})),forecastThrough=db.get("through"),sectors=sectors,
+                  marketDays=len(db.get("market",{})),sampleDays=len(set(db.get("sample",{}))-set(db.get("market",{}))),forecastThrough=db.get("through"),sectors=sectors,
                   breadthDate=latest_breadth()))
     print("Published aggregates",len(valid),d)
 
@@ -157,6 +178,9 @@ if __name__=="__main__":
         fill(db,20)
     elif len(db["market"])<86:
         fill(db,20,fetch_reports=False)
+    if not db.get("rates") or not db.get("plans") or os.getenv("GITHUB_EVENT_NAME")!="push":
+        from scripts.history_pack import context
+        context(db)
     extended(db,3 if os.getenv("GITHUB_EVENT_NAME")=="push" else 28)
     save_cache(db)
     generate(db)

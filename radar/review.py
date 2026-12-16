@@ -30,13 +30,21 @@ def review(rows,ledger,db):
         report["diagnostics"][code]=dict(missedAnchors=missed,mature120=len(realized),
               negative120=sum(e["net"]<0 for e in realized),timingDrift=drift(),
               firstSeen=days[0],dailyObservations=len(days))
-        if not db.get("market"):
+        if not (db.get("market") or db.get("sample")):
             continue
         from radar.panel import breadth,constituents
         cal=db["cal"]
         px=db["prices"][code]
         bm=db["prices"]["000300.SH"]
         # Experimental historical breadth uses only the most recent prior monthly snapshot.
+        diag=report["diagnostics"][code]
+        diag["width"]=[]
+        diag["anchors"]={}
+        def width(t):
+            return breadth(db,t,constituents(db,code,t)[1])
+        for event in marks:
+            i=cal.index(event["date"])
+            diag["anchors"][event["date"]]=[width(cal[i+k]).get("ma20") for k in (-5,0,5) if 0<=i+k<len(cal)]
         subset=cal[-260:]
         if any(t not in px or t not in bm for t in subset):
             continue
@@ -44,10 +52,10 @@ def review(rows,ledger,db):
         last={"E002":-60,"E003":-20}
         history={}
         for j,t in enumerate(subset):
-            if j<1 or t not in db["market"]:
+            br=width(t)
+            diag["width"].append([t,br.get("ma20"),br.get("ma60")])
+            if j<1 or not br:
                 continue
-            _,w=constituents(db,code,t)
-            br=breadth(db,t,w)
             if "ma20" in br:
                 history[j]=br["ma20"]
             for eid,h,trigger in (
@@ -90,5 +98,20 @@ def markdown(rows,d,report):
         if "tests" in s:
             names={"deep":"回撤至少20%","cross":"当日上穿MA20","strong":"五日跑赢沪深300"}
             lines.append("|"+s["name"]+"|"+"|".join("、".join(names[k] for k,v in a.get("filters",{}).items() if not v) or "全部通过" for a in s["anchors"])+"|")
+    lines.extend(["","## 卖点复核","","信号收盘确认，次日开盘退出，计入卖出与买回各 0.1% 成本。第 60 日收盘时，现金净值超过持有才记为有效。不同板块同期信号可能高度相关。","","|规则|有效/成熟|未成熟|平均优势|中位优势|接近高点/事后高点|按60日去重后有效/样本|","|---|---:|---:|---:|---:|---:|---:|"])
+    for k,x in report["sellAudit"].items():
+        lines.append(f'|{k}|{x["wins"]}/{x["n"]}|{x["pending"]}|{frac(x["meanEdge"])}|{frac(x["medianEdge"])}|{x["hits"]}/{x["eligible"]}|{x["clusterWins"]}/{x["clusters"]}|')
+    lines.extend(["","阶段高点要求创近60日收盘新高、未来20日未再触及、未来60日内下跌至少15%，相隔至少60日。命中按高点前5日至后10日且不晚于低点的退出计算。未持仓也会错过高点。","","|板块|样本起点|最高收盘日|阶段高点数|E008命中|E008有效/成熟|空仓规则累计|持有累计|","|---|---|---|---:|---:|---:|---:|---:|"])
+    for s in rows:
+        if "exits" not in s:
+            continue
+        x=s["exits"]
+        r=x["rules"].get("E008")
+        lines.append("|"+"|".join([s["name"],x["start"],x["high"],str(len(x["peaks"])),str(r["hits"]) if r else "—",str(r["summary"]["wins"])+"/"+str(r["summary"]["n"]) if r else "—",frac(x.get("overlay",{}).get("total")),frac(x.get("hold",{}).get("total"))])+"|")
+    lines.extend(["","### P0.1 逐笔退出","","|板块|入场|平仓|交易净收益|继续持有60日|退出净优势|","|---|---|---|---:|---:|---:|"])
+    for s in rows:
+        for e in s.get("exits",{}).get("rules",{}).get("P0.1",{}).get("events",[]):
+            w=e["windows"].get("60",{})
+            lines.append("|"+"|".join([s["name"],e["entry"],e["exit"],frac(e["trade"]),frac(w.get("hold")),frac(w.get("edge"))])+"|")
     lines.extend(["","[研究口径](../radar/README.md) · [实验记录](radar-review.json) · [结构化摘要](radar.json)",""])
     return "\n".join(lines)
