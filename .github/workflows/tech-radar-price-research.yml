@@ -41,6 +41,8 @@ jobs:
       - run: python -u -m radar.publish
         env:
           TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
+      - name: Reconcile factor coverage, dates and net returns before publication
+        run: python tests/validate_factors.py
       - uses: actions/cache/save@v4
         if: success() && env.OFFLINE != 'true'
         with:

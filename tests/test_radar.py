@@ -75,6 +75,8 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp,patch("radar.publish.ROOT",Path(tmp)),patch("radar.publish.OUT",Path(tmp)/"radar.json"):
             with patch("builtins.print"):
                 generate(db)
+                from validate_factors import validate
+                validate(Path(tmp))
             data=json.loads((Path(tmp)/"radar.json").read_text())
             self.assertEqual(len(data["sectors"]),9)
             self.assertGreaterEqual(data["sectors"][1]["fromDate"],"20230807")
