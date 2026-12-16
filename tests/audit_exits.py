@@ -63,6 +63,53 @@ def verify_exit_prices(db,code,x):
                 print("Profit",key,code,trial["signal"],trial["entry"],trial["observed"],min(target,default=None),max(target,default=None),len(target),trial["best"],[(a,b) for a,b,_,_ in trial["ranges"]])
     print("Verified dates and net returns",code,len(dates),len(x["peaks"]))
 
+def verify_factor_source(db,root):
+    from statistics import mean
+    from math import prod
+    from radar.source import day
+    from validate_factors import validate
+    validate(root)
+    data=json.loads((root/"study-factors.json").read_text())
+    daily={**db.get("sample",{}),**db.get("market",{})}
+    dates=db["cal"]
+    counts=[0,0]
+    for record in data["entries"]:
+        code=record["code"]
+        px=db["prices"][code]
+        i=dates.index(record["signal"])
+        widths=[]
+        for j in (i-5,i):
+            t=dates[j]
+            history=db["weights"].get(code,{})
+            vintage=max((d for d in history if day(t,-50)<=d<t),default=None)
+            if vintage is None or t not in daily:
+                continue
+            names=set(history[vintage])
+            active=names&daily[t].keys()
+            if len(active)<.85*len(names):
+                continue
+            if j==i:
+                equal=mean(daily[t][name][0] for name in active)
+                spread=equal+1-px[t][1]/px[dates[j-1]][1]
+                assert abs(spread-record["spread"])<1e-6
+                counts[1]+=1
+            span=dates[j-19:j+1]
+            common=set.intersection(names,*(set(daily.get(d,{})) for d in span))
+            if len(common)<.8*len(names):
+                continue
+            above=[]
+            for s in common:
+                changes=[1+daily[d][s][0] for d in span]
+                # Express each past value as a fraction of today's close.
+                above.append(mean(1/prod(changes[z:]) for z in range(1,21))<1)
+            widths.append(mean(above))
+        if len(widths)==2:
+            assert abs(widths[1]-widths[0]-record["delta"])<1e-6
+            counts[0]+=1
+    print("Verified reverse-normalized breadth and equal weights",*counts)
+    for k in ("E002","E003"):
+        print("Matched",k,json.dumps(data["tests"][k],ensure_ascii=False))
+
 def run():
     db=open_cache()
     if not db.get('prices'):
@@ -72,6 +119,7 @@ def run():
         publish.ROOT=Path(tmp)
         publish.OUT=Path(tmp)/"radar.json"
         publish.generate(db)
+        verify_factor_source(db,Path(tmp))
         report=json.loads((Path(tmp)/"radar-review.json").read_text())
         print("Profit stats",json.dumps(report["profitWindows"].get("P0.1")))
         print("Audit checks",json.dumps(report["sellChecks"]))

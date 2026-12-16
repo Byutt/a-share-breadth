@@ -1,4 +1,4 @@
-name: 科技雷达 · 卖点离线复核
+name: 科技雷达 · 买卖点与因子离线复核
 on:
   workflow_dispatch:
   push:
@@ -24,7 +24,7 @@ jobs:
           path: .private/market.bin
           key: radar-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: radar-v1-
-      - name: Verify annual highs, positive open-to-open intervals and net returns without API calls or writes
+      - name: Verify factor signals, exit windows and net returns without API calls or writes
         run: PYTHONPATH=. python -u tests/audit_exits.py
         env:
           TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
