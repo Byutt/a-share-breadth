@@ -99,3 +99,17 @@ class FactorTests(unittest.TestCase):
         self.assertEqual((x["n"],x["pending"],x["waves"],x["matched"]),(2,1,2,2))
         self.assertEqual(x["events"][1]["signal"],cal[120])
         self.assertAlmostEqual(x["events"][0]["result"]["net"],.8*.999**2-1)
+
+    def test_scan_forward_uses_original_alert_only(self):
+        from radar.rolling import prospective
+        code=CODES[0]
+        cal=[day(self.d,j) for j in range(122)]
+        db=dict(cal=cal,prices={k:{t:[100.,100.] for t in cal} for k in (code,BENCH)})
+        ledger={self.d:{}}
+        x=dict(asof=self.d,days=[self.d],tests={"E001":{"events":[dict(code=code,signal=self.d,revision=-.11)]}})
+        prospective(db,x,ledger,"2026-12-17T08:00:00+08:00")
+        self.assertEqual(x["forward"]["observed"],0)
+        prospective(db,x,ledger,"2026-12-16T17:00:00+08:00")
+        x["tests"]["E001"]["events"]=[]
+        prospective(db,x,ledger,"2026-12-16T18:35:00+08:00")
+        self.assertEqual(x["forward"]["tests"]["E001"]["n"],1)

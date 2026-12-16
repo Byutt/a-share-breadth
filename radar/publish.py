@@ -162,6 +162,7 @@ def generate(db):
             report["experiments"][k].update(samples=info["yes"]["n"],
                 status="入场样本对照，未晋级" if info["contrast"] else "缺少可比分组")
     roll=rolling.scan(db,first)
+    rolling.prospective(db,roll,ledger,now)
     report["revisionScan"]=rolling.brief(roll)
     dump(ROOT/"study-revisions.json",roll)
     dump(ROOT/"study-factors.json",factors)

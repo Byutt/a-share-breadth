@@ -66,7 +66,8 @@ def validate(root):
     scan=read("study-revisions")
     inspect(scan)
     assert scan["asof"]==f["asof"] and scan["version"]==f["version"]
-    assert scan["sessions"]==sum(s["n"] for s in scan["spans"])
+    assert scan["days"]==sorted(set(scan["days"]))
+    assert len(scan["days"])==scan["sessions"]==sum(s["n"] for s in scan["spans"])
     lookup={k:dict(v) for k,v in scan["series"].items()}
     for r in f["entries"]+f["anchors"]:
         if r["signal"]<"20261216":

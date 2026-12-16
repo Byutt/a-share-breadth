@@ -38,6 +38,7 @@ def scan(db,first):
     cache=db.setdefault("rollingRevision",{}).setdefault(VERSION,{})
     groups={k:[] for k in RULES}
     last={}
+    valid=[]
     spans=[]
     for d in dates:
         i=idx[d]
@@ -53,6 +54,7 @@ def scan(db,first):
                 f=fundamental(info,w)
                 if f["revision"] is not None:
                     cache[d][code]=f["revision"]
+        valid.append(d)
         if not spans or idx[spans[-1]["end"]]+1!=i:
             spans.append(dict(start=d,end=d,n=0))
         spans[-1].update(end=d,n=spans[-1]["n"]+1)
@@ -82,7 +84,7 @@ def scan(db,first):
                 v=outcome(c)
                 groups[key].append(dict(signal=d,code=c,revision=cache[d][c],result=v,
                                         peers=len(peers),control=average(peer_ret) if len(peer_ret)==len(peers) else None))
-    return dict(asof=cal[-1],version=VERSION,spans=spans,sessions=sum(a["n"] for a in spans),
+    return dict(asof=cal[-1],version=VERSION,spans=spans,days=valid,sessions=len(valid),
                 series=series,tests={k:summarize(events,idx) for k,events in groups.items()})
 
 def summarize(events,idx):
@@ -100,6 +102,7 @@ def summarize(events,idx):
 
 def brief(x):
     return dict(version=VERSION,asof=x["asof"],spans=x["spans"],sessions=x["sessions"],
+                forward={k:{a:b for a,b in stat.items() if a!="events"} for k,stat in x["forward"]["tests"].items()},
                 coverage={k:len(v) for k,v in x["series"].items()},
                 tests={k:{a:b for a,b in stat.items() if a!="events"} for k,stat in x["tests"].items()})
 
@@ -111,3 +114,32 @@ def markdown(x,frac):
     for k,r in x["tests"].items():
         lines.append(f'|{k}|{r["n"]} / {r["pending"]}|{r["waves"]}|{frac(r["net"])}|{frac(r["excess"])}|{frac(r["tail"])}|{r["matched"]}|{frac(r["difference"])}|')
     return "\n".join(lines+["","[逐日修正和事件](study-revisions.json)",""])
+
+def prospective(db,x,ledger,stamp):
+    # Only contemporaneous first observations count as forward scans; never backfill.
+    from radar.factor_lab import FIRST
+    d=x["asof"]
+    idx={t:i for i,t in enumerate(db["cal"])}
+    if (d>=FIRST and d in x["days"] and stamp[:10].replace("-","")==d
+            and stamp[11:16]>="15:00" and stamp.endswith("+08:00")):
+        alerts={k:[dict(code=r["code"],revision=r["revision"]) for r in test["events"] if r["signal"]==d]
+                for k,test in x["tests"].items()}
+        ledger[d].setdefault("revisionWatch",dict(version=VERSION,observed=stamp,alerts=alerts))
+    observed=0
+    signals={k:[] for k in RULES}
+    for t,s in sorted(ledger.items()):
+        q=s.get("revisionWatch",{})
+        ts=q.get("observed","")
+        if not (t>=FIRST and t in idx and q.get("version")==VERSION and ts[:10].replace("-","")==t
+                and ts[11:16]>="15:00" and ts.endswith("+08:00")):
+            continue
+        observed+=1
+        for k in RULES:
+            for a in q.get("alerts",{}).get(k,[]):
+                r=dict(signal=t,**a)
+                r["result"]=outcomes(db,r,idx).get("120")
+                signals[k].append(r)
+    x["forward"]=dict(observed=observed,tests={})
+    for k,events in signals.items():
+        obs=[e["result"] for e in events if e["result"] is not None]
+        x["forward"]["tests"][k]=dict(events=events,pending=len(events)-len(obs),**describe(obs))
