@@ -38,6 +38,9 @@ def warm(db,targets):
     archive=db.setdefault("forecastArchive",{"reports":{},"caps":{}})
     loaded=archive["reports"]
     needed=set().union(*(dates_for(t) for t in targets))
+    # Join adjacent windows, including the post-Lunar-New-Year gap in 2024.
+    # Never infer a missing date from a later record.
+    needed.update(day("20240219",k) for k in range(8))
     # Copy only fully requested days of the live report history.
     if db.get("through") and db.get("reports"):
         for t in sorted(needed):
