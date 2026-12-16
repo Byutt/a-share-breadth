@@ -1,7 +1,7 @@
 """Historical as-of diagnostics for pre-existing hypotheses. No rule edits or promotions."""
 from collections import defaultdict
 from statistics import median,mean
-from math import ceil
+from math import ceil,fsum,isclose
 from radar.source import BENCH,day
 from radar.panel import constituents,breadth
 from radar.backtest import COST
@@ -58,14 +58,14 @@ def prepare(d,archive):
 
 def fundamental(info,w):
     vals={s:v for s,v in info["revisions"].items() if s in w}
-    cov=sum(w[s] for s in vals)
+    cov=fsum(w[s] for s in vals)
     reliable=info["ready"] and cov>=70-1e-8 and len(vals)>=10
     keep=[s for s in w if s in info["earnings"] and info["caps"].get(s,0) and info["ttm"].get(s,0)]
-    mass=sum(w[s] for s in keep)
+    mass=fsum(w[s] for s in keep)
     trailing=forward=None
     if info["ready"] and mass>=80-1e-8:
-        trailing=mass/sum(w[s]/info["ttm"][s] for s in keep)
-        forward=mass/sum(w[s]*info["earnings"][s]/info["caps"][s] for s in keep)
+        trailing=mass/fsum(w[s]/info["ttm"][s] for s in keep)
+        forward=mass/fsum(w[s]*info["earnings"][s]/info["caps"][s] for s in keep)
     return dict(fiscal=info["fiscal"],revision=median(vals.values()) if reliable else None,
                 pairs=len(vals),matchedWeight=cov/100,peWeight=mass/100,peCount=len(keep),
                 trailing=trailing,forward=forward,stress=forward/.8 if forward else None,
@@ -76,7 +76,7 @@ def flags(rev,delta,spread,change,stress,trailing):
                 E002=delta>=.15-1e-12 if delta is not None else None,
                 E003=spread<=-.01+1e-12 if spread is not None else None,
                 E004=change<0 and rev>0 if None not in (rev,change) else None,
-                E005=stress<=trailing if None not in (stress,trailing) else None)
+                E005=(stress<=trailing or isclose(stress,trailing,rel_tol=1e-12)) if None not in (stress,trailing) else None)
 
 def snapshot(db,code,i,info):
     cal=db["cal"]

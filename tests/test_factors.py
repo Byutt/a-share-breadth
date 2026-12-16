@@ -23,8 +23,11 @@ class FactorTests(unittest.TestCase):
         x=fundamental(info,self.w)
         self.assertAlmostEqual(x["revision"],-.10)
         self.assertAlmostEqual(x["stress"],25.)
-        self.assertEqual(x["trailing"],25.)
-        self.assertEqual(x["forward"],20.)
+        self.assertAlmostEqual(x["trailing"],25.)
+        self.assertAlmostEqual(x["forward"],20.)
+    def test_pressure_equality_roundoff(self):
+        self.assertTrue(flags(None,None,None,None,25.000000000000004,25.)["E005"])
+        self.assertFalse(flags(None,None,None,None,25.0001,25.)["E005"])
     def test_same_basket_and_missing(self):
         for k in ("0","1","2"):
             self.arc["ttm"][self.d][k]=None
