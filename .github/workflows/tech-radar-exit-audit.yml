@@ -1,0 +1,30 @@
+name: 科技雷达 · 卖点离线复核
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/tech-radar-exit-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=44,<51'
+      - uses: actions/cache/restore@v4
+        with:
+          path: .private/market.bin
+          key: radar-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: radar-v1-
+      - name: Recompute aggregate diagnostics without API calls or writes
+        run: PYTHONPATH=. python -u tests/audit_exits.py
+        env:
+          TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
