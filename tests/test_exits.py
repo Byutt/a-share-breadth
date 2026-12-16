@@ -102,3 +102,14 @@ class ExitTests(unittest.TestCase):
         t=analyze(["20261214","20261215"],[90.,100.],1,"20261214")
         self.assertFalse(t["complete"])
         self.assertEqual((t["observed"],t["positive"],t["ranges"],t["best"]),(0,0,[],None))
+
+    def test_refresh_context(self):
+        from unittest.mock import patch
+        from scripts.history_pack import context
+        db={"cal":["20261215"]}
+        rows=[[dict(date="20261215",**{"1w":1.1,"3m":1.3})],
+              [dict(ann_date="20261214",proc="预案",ts_code="X")]]
+        with patch("scripts.history_pack.query",side_effect=rows),patch("builtins.print"):
+            self.assertEqual(context(db),{"rates","plans"})
+        self.assertEqual(db["plans"]["events"],[("20261214","X")])
+        self.assertEqual(db["rates"]["20261215"],[1.1,1.3])
