@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
     paths-ignore: ['radar/**', 'tests/**', 'docs/**', '.github/workflows/tech-radar-*.yml', '.github/workflows/radar-cache.yml']
+  workflow_run:
+    workflows: ['科技雷达 · 日频价格研究']
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
     inputs:
       days:
@@ -28,7 +32,9 @@ concurrency:
 
 jobs:
   update-and-deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -45,6 +51,7 @@ jobs:
           python-version: '3.11'
 
       - name: 采集数据（密钥只在 GitHub Secrets 中）
+        if: github.event_name != 'workflow_run'
         env:
           REQUESTED_DAYS: ${{ inputs.days }}
           STOCK_API_TOKEN: ${{ secrets.TUSHARE_TOKEN || secrets.STOCK_API_TOKEN }}
@@ -57,6 +64,7 @@ jobs:
           python scripts/update_data.py --days "$DAYS"
 
       - name: 持久保存历史数据
+        if: github.event_name != 'workflow_run'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -75,8 +83,8 @@ jobs:
       - name: Stage public files only
         run: |
           mkdir -p _site/data
-          cp *.html *.css *.js _site/
-          cp data/*.json _site/data/
+          cp index.html radar.html styles.css radar.css app.js radar.js _site/
+          cp data/history.json data/sample.json data/radar.json data/radar-days.json data/radar-review.json data/study-*.json _site/data/
       - name: Check Pages activation
         id: activation
         env:
@@ -85,8 +93,9 @@ jobs:
           if gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type > /tmp/pages-type && grep -qx workflow /tmp/pages-type; then
             echo "ready=yes" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Pages not available in Actions mode. Aggregates saved. Deployment skipped."
+            echo "::error::Pages not available in Actions mode. Aggregates saved. Deployment skipped."
             echo "### 未发布 · 请在 Pages 选择 GitHub Actions" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
       - name: Configure GitHub Pages
         if: steps.activation.outputs.ready == 'yes' 
@@ -102,3 +111,35 @@ jobs:
         if: steps.activation.outputs.ready == 'yes' 
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify live Pages content against this release
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          python - <<'PY'
+          import json, os, time, urllib.request
+          from pathlib import Path
+          base = os.environ["PAGE_URL"].rstrip("/") + "/"
+          root = Path("_site")
+          pending = {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+          count = len(pending)
+          for attempt in range(7):
+              for key, expected in list(pending.items()):
+                  url = base + ("" if key == "index.html" else key) + "?release=" + os.environ["GITHUB_RUN_ID"] + "-" + str(attempt)
+                  try:
+                      with urllib.request.urlopen(url,timeout=12) as response:
+                          if response.status == 200 and response.read() == expected:
+                              del pending[key]
+                  except OSError:
+                      pass
+              if not pending:
+                  break
+              print("Waiting for Pages:", sorted(pending),flush=True)
+              time.sleep(10)
+          if pending:
+              raise RuntimeError("Live release mismatch: " + str(sorted(pending)))
+          radar = json.loads((root/"data/radar.json").read_bytes())
+          history = json.loads((root/"data/history.json").read_bytes())["records"]
+          assert len(radar["sectors"]) == 9 and history
+          print("Verified", count, "live files", base, "breadth", history[-1]["trade_date"], "radar", radar["asof"])
+          PY
+
