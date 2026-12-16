@@ -13,7 +13,7 @@ jobs:
   warm:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,10 +27,12 @@ jobs:
           path: .private/market.bin
           key: radar-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: radar-v1-
-      - run: python -u -m scripts.history_pack
+      - name: Validate constituent returns and use individual sessions on incomplete pages
+        run: python -u -m scripts.history_pack
         env:
           TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
-      - uses: actions/cache/save@v4
+      - if: always()
+        uses: actions/cache/save@v4
         with:
           path: .private/market.bin
           key: radar-v1-${{ github.run_id }}-${{ github.run_attempt }}

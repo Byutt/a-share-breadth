@@ -13,13 +13,15 @@ def pack(db, dates, target):
     if not names or not dates:
         return
     window={d:{} for d in dates}
-    size=min(65,5000//len(dates))
+    size=min(40,2800//len(dates))
     if size<1:
         raise ValueError("window too large")
     for i in range(0,len(names),size):
         group=names[i:i+size]
         rows=query("daily",dict(ts_code=",".join(group),start_date=dates[0],end_date=dates[-1]),
                    "ts_code,trade_date,close,pre_close")
+        if i==0:
+            print("Audit page",len(group),len(rows),len({r["ts_code"] for r in rows}),len(dates))
         if len(rows)>len(group)*len(dates) or len(rows)>=6000:
             raise ValueError("oversized page")
         if len(group)>=10 and len({r["ts_code"] for r in rows})<len(group)//2:
@@ -43,6 +45,8 @@ def context(db):
     a=day(max(rates),-8) if rates else day(end,-6*365)
     try:
         rows=query("shibor",dict(start_date=a,end_date=end),"date,1w,3m")
+        if i==0:
+            print("Audit page",len(group),len(rows),len({r["ts_code"] for r in rows}),len(dates))
         if len(rows)>=2000:
             raise ValueError("shibor cap")
         hist={}
@@ -59,6 +63,8 @@ def context(db):
         print("Audit rates unavailable",type(exc).__name__)
     def proposals(a,b):
         rows=query("repurchase",dict(start_date=a,end_date=b),"ts_code,ann_date,proc")
+        if i==0:
+            print("Audit page",len(group),len(rows),len({r["ts_code"] for r in rows}),len(dates))
         if len(rows)>=2000:
             if a>=b:
                 raise ValueError("repurchase cap")
@@ -98,8 +104,24 @@ def warm(db):
             pack(db,dates,target)
             save_cache(db)
         except Exception as exc:
-            print("Audit pack unavailable",type(exc).__name__,flush=True)
-            break
+            reason=str(exc) if str(exc) in ("oversized page","insufficient symbols","invalid symbol or date","thin panel") else type(exc).__name__
+            print("Audit pack unavailable",reason,flush=True)
+            if not isinstance(exc,ValueError):
+                raise
+            # Multi-code filters can be ignored by a relay. Fetch complete individual sessions.
+            from radar.panel import broad
+            for j,t in enumerate(dates):
+                temp={"market":{}}
+                broad(temp,t)
+                if t in cal[-265:]:
+                    db.setdefault("market",{})[t]=temp["market"][t]
+                else:
+                    db.setdefault("sample",{})[t]={k:[v[0],None] for k,v in temp["market"][t].items()}
+                if j%30==0:
+                    print("Audit fallback",j+1,len(dates),t,flush=True)
+                    save_cache(db)
+            save_cache(db)
+            print("Audit fallback complete",len(dates),flush=True)
 
 if __name__=="__main__":
     db=open_cache()
