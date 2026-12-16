@@ -1,6 +1,11 @@
 name: 科技雷达 · 日频价格研究
 on:
   workflow_dispatch:
+    inputs:
+      snapshot:
+        description: '仅用已验证的同日缓存复算，不请求数据接口'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['.github/workflows/tech-radar-price-research.yml', 'radar/**.py', 'tests/test_*.py']
@@ -10,13 +15,15 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: radar-encrypted-cache
+  group: ${{ (inputs.snapshot || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[snapshot]'))) && 'radar-offline' || 'radar-encrypted-cache' }}
   cancel-in-progress: false
 jobs:
   research:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      OFFLINE: ${{ inputs.snapshot || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[snapshot]')) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,7 +42,7 @@ jobs:
         env:
           TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
       - uses: actions/cache/save@v4
-        if: success()
+        if: success() && env.OFFLINE != 'true'
         with:
           path: .private/market.bin
           key: radar-v1-${{ github.run_id }}-${{ github.run_attempt }}

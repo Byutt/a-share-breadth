@@ -172,6 +172,14 @@ def latest_breadth():
 
 if __name__=="__main__":
     db=open_cache()
+    if os.getenv("OFFLINE")=="true":
+        os.environ.pop("TUSHARE_TOKEN",None)
+        published=json.loads(OUT.read_text())
+        if not db.get("cal") or db["cal"][-1]!=published["asof"] or len(db.get("market",{}))<published["marketDays"]:
+            raise RuntimeError("No matching current snapshot")
+        print("Recompute using the last validated snapshot",published["asof"])
+        generate(db)
+        raise SystemExit(0)
     now=dt.datetime.now(CN)
     bound=(now.date()-dt.timedelta(days=int(now.hour<17))).strftime("%Y%m%d")
     if not db.get("cal") or db["cal"][-1]!=bound or os.getenv("GITHUB_EVENT_NAME")!="push":
