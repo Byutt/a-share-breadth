@@ -143,6 +143,18 @@ def audit(d,o,c,start,tests):
             res["paired"].append(dict(entry=d[a],scheduled=d[b],actual=d[j],early=j<b,
                                       baseline=t["net"],alternative=alt,delta=alt-t["net"] if j<b else 0.))
         res["always"]= summary([dict(windows={"60":window(o,c,j,60)}) for j in range(start,len(d)-59)])
+    # Annual closing highs use only the observed portion of each year. Their
+    # performance windows may extend into the next year, never past the cutoff.
+    res["highest"]=peak_row(d,o,c,high,signal_dates) if res["highMature"] else {}
+    res["years"]=[]
+    for year in sorted({t[:4] for t in d[start:]})[-5:]:
+        group=[j for j in range(start,len(d)) if d[j][:4]==year]
+        j=max(group,key=c.__getitem__)
+        row=dict(year=year,start=d[group[0]],end=d[group[-1]],date=d[j],sessions=len(group),
+                 mature=j+60<len(d),hits={})
+        if row["mature"]:
+            row.update(peak_row(d,o,c,j,signal_dates))
+        res["years"].append(row)
     res["peaks"]=[peak_row(d,o,c,i,signal_dates) for i in peaks]
     for k,r in res["rules"].items():
         eligible=[p for p in res["peaks"] if p["date"]>=r["start"]]
@@ -180,3 +192,18 @@ def combine(rows,cal):
                              protected=sum(r["protected"] for r in rules),
                              horizons={str(h):summary(events,h) for h in HORIZONS})
     return result
+
+def annual(rows):
+    subset=[s for s in rows if s["exits"]["available"]]
+    pairs=[p for s in subset for p in s["exits"]["paired"] if p["early"]]
+    def stats(items):
+        obs=[p for p in items if p.get("hindsight")]
+        return dict(n=len(obs),pending=len(items)-len(obs),wins=sum(p["hindsight"]["good"] for p in obs),
+                    hits={k:sum(k in p["hits"] for p in obs) for k in METHODS if k!="PE"})
+    return dict(years=stats([p for s in subset for p in s["exits"]["years"]]),
+                fullYears=stats([p for s in subset if s["full"] for p in s["exits"]["years"]]),
+                peaks=stats([p for s in subset for p in s["exits"]["peaks"]]),
+                highest=stats([s["exits"]["highest"] for s in subset]),
+                paired=dict(n=len(pairs),improved=sum(t["delta"]>0 for t in pairs)),
+                overlays=dict(n=len(subset),smallerDrawdown=sum(s["exits"]["overlay"]["drawdown"]>s["exits"]["hold"]["drawdown"] for s in subset),
+                              outperform=sum(s["exits"]["overlay"]["total"]>s["exits"]["hold"]["total"] for s in subset)))

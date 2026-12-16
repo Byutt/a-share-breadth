@@ -16,6 +16,7 @@ def run():
         publish.OUT=Path(tmp)/"radar.json"
         publish.generate(db)
         report=json.loads((Path(tmp)/"radar-review.json").read_text())
+        print("Audit checks",json.dumps(report["sellChecks"]))
         for method,r in report["sellAudit"].items():
             if not 0<=r["wins"]<=r["n"] or r["hits"]>r["eligible"]:
                 raise AssertionError("bad aggregate")

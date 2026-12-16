@@ -108,6 +108,18 @@ def markdown(rows,d,report):
         x=s["exits"]
         r=x["rules"].get("E008")
         lines.append("|"+"|".join([s["name"],x["start"],x["high"],str(len(x["peaks"])),str(r["hits"]) if r else "—",str(r["summary"]["wins"])+"/"+str(r["summary"]["n"]) if r else "—",frac(x.get("overlay",{}).get("total")),frac(x.get("hold",{}).get("total"))])+"|")
+    lines.extend(["","### 逐年最高收盘日","","各年按实际覆盖区间取最高收盘日，允许观察跨年。单元格依次为日期、E008 在窗口内是否退出、假设提前知道最高日并在次日开盘退出的60日净优势。此为事后对照，不能据此交易。","","|板块|"+"|".join(str(i) for i in range(int(d[:4])-4,int(d[:4])+1))+"|","|---|"+"---|"*5])
+    for s in rows:
+        if "exits" not in s:
+            continue
+        years={int(y["year"]):y for y in s["exits"]["years"]}
+        def summarize(y):
+            if not y:
+                return "—"
+            if not y.get("hindsight"):
+                return y["date"]+" / "+("未成熟" if not y["mature"] else "缺开盘")
+            return y["date"]+" / "+("命中" if "E008" in y["hits"] else "未中")+" / "+frac(y["hindsight"]["edge"])
+        lines.append("|"+s["name"]+"|"+"|".join(summarize(years.get(i)) for i in range(int(d[:4])-4,int(d[:4])+1))+"|")
     lines.extend(["","### P0.1 逐笔退出","","|板块|入场|平仓|交易净收益|继续持有60日|退出净优势|","|---|---|---|---:|---:|---:|"])
     for s in rows:
         for e in s.get("exits",{}).get("rules",{}).get("P0.1",{}).get("events",[]):

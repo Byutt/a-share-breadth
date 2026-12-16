@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import mean
 from radar.source import daily,CN, UNIVERSE, BENCH, day, open_cache, refresh, save_cache
 from radar.backtest import forward,split_diagnostics,simulate, snapshot, rank, validation, outcomes, dip
-from radar.exits import audit as exit_audit, combine
+from radar.exits import audit as exit_audit, combine, annual
 from radar.panel import environment, constituents, breadth, consensus, fill
 from radar.extra import extended,extras
 from radar.models import VERSION, WEIGHTS, EXPERIMENTS, factors
@@ -139,6 +139,7 @@ def generate(db):
     from radar.review import review,markdown
     report=review(sectors,ledger,db)
     report["sellAudit"]=combine(valid,db["cal"])
+    report["sellChecks"]=annual(valid)
     report["sellSectors"]={}
     for s in valid:
         x=s["exits"]

@@ -39,6 +39,8 @@ class ExitTests(unittest.TestCase):
         x=audit(d,o,c,60,tests)
         self.assertEqual(x["peaks"][0]["hits"]["E008"]["lag"],3)
         self.assertTrue(x["peaks"][0]["hindsight"]["good"])
+        self.assertEqual(x["years"][0]["date"],d[60])
+        self.assertEqual(x["years"][0]["hindsight"],x["peaks"][0]["hindsight"])
         agg=combine([dict(start=d[60],exits=x,full=True)]*2,d)["E008"]
         self.assertEqual((agg["wins"],agg["clusters"],agg["hits"]),(2,1,2))
         y=audit(d,[None]*len(d),c,60,{})
