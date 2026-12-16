@@ -138,7 +138,8 @@ def generate(db):
         ("models","risk","value","timing","breadth","earnings","dimensions")} for s in valid})
     if d not in ledger or ledger[d].get("version")!=VERSION:
         ledger[d]=observation
-    from radar.review import review,markdown
+    from radar.review import review,markdown,frac
+    from radar import lab
     report=review(sectors,ledger,db)
     report["sellAudit"]=combine(valid,db["cal"])
     report["sellChecks"]=annual(valid)
@@ -152,8 +153,13 @@ def generate(db):
             start=x["start"],peaks=len(x["peaks"]),available=x["available"],
             rules={k:dict(**r["summary"],hits=r["hits"],eligible=r["peaks"]) for k,r in x["rules"].items()})
     report["experiments"]["E008"].update(samples=report["sellAudit"]["E008"]["n"],status="历史探索，未晋级")
+    research=lab.evaluate(db,valid,ledger,now,first)
+    report["entryLab"]=lab.brief(research)
+    for key,n in (("E009",research["E009"]["20"]["wave"]["n"]),("E010",research["E010"]["summary"]["n"])):
+        report["experiments"][key].update(samples=n,status="历史波次，前瞻观察中")
+    dump(ROOT/"study-lab.json",research)
     dump(ROOT/"radar-review.json",report)
-    (ROOT/"latest.md").write_text(markdown(sectors,d,report))
+    (ROOT/"latest.md").write_text(markdown(sectors,d,report)+lab.markdown(research,frac))
     dump(history,ledger)
     for s in valid:
         dump(ROOT/("study-exits-"+s["code"]+".json"),dict(asof=d,code=s["code"],**s.pop("exits")))
