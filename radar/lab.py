@@ -80,6 +80,14 @@ def paired(rows,cal,h=20):
     group={k:avg([v[k] for v in profiles]) for k in keys}
     group.update(n=len(waves),vsOriginal=sign_test([x["gain"] for x in profiles]),
                  vsDelay=sign_test([x["filterGain"] for x in profiles]))
+    # Remove one whole market wave at a time, keeping original group boundaries.
+    omitted=[]
+    if len(profiles)>1:
+        for i,g in enumerate(profiles):
+            other=profiles[:i]+profiles[i+1:]
+            omitted.append(dict(first=g["first"],gain=mean(x["gain"] for x in other),
+                                filterGain=mean(x["filterGain"] for x in other)))
+    group["omitWave"]=omitted
     return dict(**stats(obs),pending=len(rows)-len(obs),dates=len(set(r["signal"] for r in obs)),
                 wave=group,groups=profiles)
 
@@ -154,6 +162,7 @@ def reversal(db,first):
         x=trigger(db,flags,j)
         if not x:
             continue
+        prior=last
         accepted=x["raw"] and j-last>=60
         if accepted:
             last=j
@@ -170,12 +179,17 @@ def reversal(db,first):
             if 0<=j-k<=10:
                 if not audit[m]["firstRaw"]:
                     audit[m]["firstRaw"]=t
+                    if not accepted:
+                        audit[m].update(blockedBy=cal[prior],gap=j-prior,
+                                        alreadyHeld=prior+1<=k<=prior+60)
                 if accepted and not audit[m]["signal"]:
                     audit[m].update(signal=t,lag=j-k)
         if accepted:
             events.append(dict(**x,signal=t,result=v,near=any(abs(j-k)<=60 for k in marks.values())))
+    bg=performance(background)
+    bg.pop("test")  # overlapping daily windows are not independent trials
     return dict(events=events,anchors=audit,summary=performance(events),today=today,
-                outside=performance([v for v in events if not v["near"]]),background=performance(background))
+                outside=performance([v for v in events if not v["near"]]),background=bg)
 
 def forward(db,ledger,now,sectors,today):
     cal=db["cal"]
@@ -262,6 +276,13 @@ def markdown(lab,frac):
     for r in lab["entries"]:
         w=r["windows"].get("20",{})
         out.append("|"+"|".join([r["signal"],UNIVERSE[r["code"]][0]," / ".join(map(frac,r["width"])),{None:"待确认",True:"通过",False:"跳过"}[r["passed"]]]+[frac(w.get(k)) for k in ("original","market","selected")])+"|")
+    out.extend(["","### 持有期与单波影响","","下面使用各期限自己的成熟样本与波次，不能直接用不同样本挑选持有期。","","|交易日|笔数 / 波次|原策略|等待五日|五日确认|确认减原策略|确认减等待|","|---|---|---:|---:|---:|---:|---:|"])
+    for h,trial_set in lab["E009"].items():
+        w=trial_set["wave"]
+        out.append("|"+"|".join([h,str(trial_set["n"])+" / "+str(w["n"])]+[frac(w[k]) for k in ("original","delay","selected","gain","filterGain")])+"|")
+    out.extend(["","|20 日逐次排除的波次起点|剩余平均确认减原策略|剩余平均确认减等待|","|---|---:|---:|"])
+    for item in x["wave"]["omitWave"]:
+        out.append("|"+"|".join([item["first"],frac(item["gain"]),frac(item["filterGain"])])+"|")
     y=lab["E010"]
     out.extend(["","### E010 · 多板块同步修复","","过去五日站上 MA20 的指数比例最低不超过 25%，当日回升至少 25 个百分点且沪深300上涨。等资金模拟买入全部合格指数，持有 60 日。背景样本大量重叠，仅作描述。","","|分组|成熟|盈利|跑赢沪深300|平均收益|平均超额|","|---|---:|---:|---:|---:|---:|"])
     for title,k in (("全部信号","summary"),("剔除指定日期前后60日","outside"),("所有可观察时点","background")):
@@ -269,5 +290,7 @@ def markdown(lab,frac):
         out.append(f'|{title}|{s["n"]}|{s["wins"]}|{s["beat"]}|{frac(s["net"])}|{frac(s["excess"])}|')
     for t,s in y["anchors"].items():
         out.extend(["",t+" 起十个交易日内，首次满足条件 "+(s["firstRaw"] or "—")+"，通过冷却期的首次信号 "+(s["signal"] or "—")+"。"])
+        if s.get("blockedBy"):
+            out.append(f'首次条件距上次信号 {s["blockedBy"]} 仅 {s["gap"]} 个交易日，仍在 60 日冷却期。')
     out.extend(["","[逐笔实验数据](study-lab.json) · [预先记录的规则](../radar/README.md)",""])
     return "\n".join(out)

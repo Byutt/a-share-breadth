@@ -34,6 +34,8 @@ class LabTests(unittest.TestCase):
         x=paired([a,b,c,c],d)
         self.assertEqual((x["n"],x["dates"],x["wave"]["n"]),(4,3,2))
         self.assertEqual(x["groups"][0]["last"],d[19])
+        self.assertEqual(len(x["wave"]["omitWave"]),2)
+        self.assertAlmostEqual(x["wave"]["omitWave"][0]["gain"],x["groups"][1]["gain"])
         self.assertEqual(sign_test([0,1,1])["adjusted"],.75)
     def test_synchronization(self):
         db,d,p=sample()
@@ -77,3 +79,18 @@ class LabTests(unittest.TestCase):
         p[d[5]][1]=80.
         db["cal"]=d[:22]
         self.assertEqual(forward(db,ledger,"",[],None)["E009"]["passed"],1)
+
+    def test_anchor_blocked_by_an_existing_signal(self):
+        from unittest.mock import patch
+        db,d,p=sample()
+        for j in (65,80):
+            for k in CODES+(BENCH,):
+                db["prices"][k][d[j]][1]=101.
+        with patch("radar.lab.ANCHORS",(d[80],)):
+            x=reversal(db,d[0])
+        rec=x["anchors"][d[80]]
+        self.assertEqual(rec["gap"],15)
+        self.assertEqual(rec["blockedBy"],d[65])
+        self.assertTrue(rec["alreadyHeld"])
+        self.assertIsNone(rec["signal"])
+        self.assertNotIn("test",x["background"])
