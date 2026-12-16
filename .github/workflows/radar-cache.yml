@@ -27,7 +27,7 @@ jobs:
           path: .private/market.bin
           key: radar-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: radar-v1-
-      - name: Check lagged context and complete single-session breadth history
+      - name: Validate prior entry windows and complete single-session breadth history
         run: python -u -m scripts.history_pack
         env:
           TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}

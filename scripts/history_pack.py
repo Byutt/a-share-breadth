@@ -62,7 +62,14 @@ def warm(db):
     for anchor in ("20240924","20250407"):
         j=cal.index(anchor)
         required.update(cal[j-66:j+11])
+    # Windows around all observed pre-2026 P0.1 entry signals. Only for
+    # matched diagnostics, never for estimating the unconditional hit rate.
+    for signal in ("20220510","20220511","20240208","20240219","20250423"):
+        if signal in cal:
+            j=cal.index(signal)
+            required.update(cal[j-24:j+6])
     todo=sorted(required-set(db.get("market",{}))-set(db.get("sample",{})))
+    print("Audit missing sessions",len(todo))
     for j,t in enumerate(todo):
         temp={"market":{}}
         broad(temp,t)
