@@ -77,3 +77,22 @@ class ExitTests(unittest.TestCase):
         out=observe(db,rows,ledger,"2027-02-15T18:00:00+08:00")
         self.assertEqual(out["events"][0]["exit"],cal[1])
         self.assertEqual(out["horizons"]["60"]["wins"],1)
+
+    def test_profitable_intervals(self):
+        from radar.profit import analyze,aggregate
+        d=[day("20230101",j) for j in range(243)]
+        o=[100.,100.,100.1,102.,103.,99.,101.]+[98.]*235+[500.]
+        a=analyze(d,o,1,d[0])
+        self.assertEqual([(i[0],i[1]) for i in a["ranges"]],[(2,3),(5,5)])
+        self.assertEqual(a["best"]["day"],3)
+        self.assertEqual(a["positive"],3)
+        self.assertAlmostEqual(a["fixed"]["5"],1.01*.999**2-1)
+        self.assertEqual(a["last"]["day"],5)
+        self.assertTrue(a["complete"])
+        b=analyze(d[:3],o[:3],1,d[0])
+        self.assertIsNone(b["first"])
+        self.assertFalse(b["complete"])
+        agg=aggregate([{"exits":{"profit":{"P0.1":[a,b]}}}])["P0.1"]
+        self.assertEqual(agg["pendingNoProfit"],1)
+        self.assertEqual(agg["firstBy"]["20"],dict(n=1,wins=1))
+        self.assertEqual(agg["fixed"]["20"]["wins"],0)

@@ -125,5 +125,18 @@ def markdown(rows,d,report):
         for e in s.get("exits",{}).get("rules",{}).get("P0.1",{}).get("events",[]):
             w=e["windows"].get("60",{})
             lines.append("|"+"|".join([s["name"],e["entry"],e["exit"],frac(e["trade"]),frac(w.get("hold")),frac(w.get("edge"))])+"|")
+    lines.extend(["","## 买入后哪天卖出有盈利","","次日开盘买入，第 k 个交易日后开盘退出，单边 0.1%。持有天数从 1 开始。盈利区间仅指所列交易日的开盘可实现正净收益，断开后重算。超过 120 日属于延长持有的假设。最高收益日需要事后才知道。","","|持有日|期间曾盈利 / 到期|当日盈利 / 到期|当日收益中位数|固定完整样本当日盈利|","|---|---:|---:|---:|---:|"])
+    summary=report["profitWindows"].get("P0.1",{})
+    for h,r in summary.get("fixed",{}).items():
+        a=summary["firstBy"][h]
+        b=summary["balanced"][h]
+        lines.append(f'|{h}|{a["wins"]}/{a["n"]}|{r["wins"]}/{r["n"]}|{frac(r["median"])}|{b["wins"]}/{b["n"]}|')
+    for key,title in (("P0.1","P0.1 模拟入场"),("anchors","指定历史窗口，独立于模型信号")):
+        lines.extend(["","### "+title,"","|板块|信号日|买入|已观察天数|首次盈利|可盈利的持有日区间|事后最佳日 / 净收益|","|---|---|---|---:|---|---|---|"])
+        for s in rows:
+            for e in s.get("exits",{}).get("profit",{}).get(key,[]):
+                first,best=e["first"],e["best"]
+                intervals="、".join(str(a) if a==b else f"{a}–{b}" for a,b,_,_ in e["ranges"])
+                lines.append("|"+"|".join([s["name"],e["signal"],e["entry"],str(e["observed"]),str(first["day"])+"日 "+first["date"] if first else "—",intervals or "—",str(best["day"])+"日 "+best["date"]+" / "+frac(best["net"]) if best else "—"])+"|")
     lines.extend(["","[研究口径](../radar/README.md) · [实验记录](radar-review.json) · [结构化摘要](radar.json)",""])
     return "\n".join(lines)

@@ -5,6 +5,7 @@ from pathlib import Path
 from statistics import mean
 from radar.source import daily,CN, UNIVERSE, BENCH, day, open_cache, refresh, save_cache
 from radar.backtest import forward,split_diagnostics,simulate, snapshot, rank, validation, outcomes, dip
+from radar.profit import study as profit_study, aggregate as profit_aggregate
 from radar.exits import audit as exit_audit, combine, annual, observe
 from radar.panel import environment, constituents, breadth, consensus, fill
 from radar.extra import extended,extras
@@ -95,6 +96,7 @@ def sector(db,code,first,ledger=None):
         if dip(c,b,j) and j-last>=20:
             events.append(outcomes(dates,o,c,b,j,bo))
             last=j
+    research["exits"]["profit"]=profit_study(dates,o,tests,events,marks)
     hist=db.get("weights",{}).get(code,{})
     return dict(name=name,code=code,live=live,fromDate=dates[0],start=dates[start],end=latest,
                 sessions=len(dates)-start,full=dates[start]==next(d for d in cal if d>=first),
@@ -140,6 +142,7 @@ def generate(db):
     report=review(sectors,ledger,db)
     report["sellAudit"]=combine(valid,db["cal"])
     report["sellChecks"]=annual(valid)
+    report["profitWindows"]=profit_aggregate(valid)
     report["sellForward"]=observe(db,valid,ledger,now)
     report["sellSectors"]={}
     for s in valid:

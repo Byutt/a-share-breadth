@@ -49,6 +49,18 @@ def verify_exit_prices(db,code,x):
                     count+=1
                     wins+=int(avoided>0)
         assert (count,wins)==(series["summary"]["n"],series["summary"]["wins"])
+    for key,group in x.get("profit",{}).items():
+        for trial in group:
+            i=dates.index(trial["entry"])
+            target={j for j,t in enumerate(dates[i+1:i+241],1)
+                    if prices[t][0]*.999**2>prices[trial["entry"]][0]}
+            covered=set()
+            for a,b,f,l in trial["ranges"]:
+                assert dates[i+a]==f and dates[i+b]==l
+                covered.update(range(a,b+1))
+            assert target==covered and len(target)==trial["positive"]
+            if key in ("P0.1","anchors"):
+                print("Profit",key,code,trial["signal"],trial["entry"],trial["observed"],min(target,default=None),max(target,default=None),len(target),trial["best"],[(a,b) for a,b,_,_ in trial["ranges"]])
     print("Verified dates and net returns",code,len(dates),len(x["peaks"]))
 
 def run():
@@ -61,6 +73,7 @@ def run():
         publish.OUT=Path(tmp)/"radar.json"
         publish.generate(db)
         report=json.loads((Path(tmp)/"radar-review.json").read_text())
+        print("Profit stats",json.dumps(report["profitWindows"].get("P0.1")))
         print("Audit checks",json.dumps(report["sellChecks"]))
         for method,r in report["sellAudit"].items():
             if not 0<=r["wins"]<=r["n"] or r["hits"]>r["eligible"]:
