@@ -6,6 +6,51 @@ from pathlib import Path
 from radar import publish
 from radar.source import open_cache
 
+def verify_exit_prices(db,code,x):
+    """Reconcile each export independently against dated observations in the snapshot."""
+    prices=db["prices"][code]
+    dates=[d for d in db["cal"] if d>=x["start"]]
+    # Check all year labels including partial first and current years.
+    for row in x["years"]:
+        observed=[d for d in dates if d[:4]==row["year"]]
+        assert len(observed)==row["sessions"]
+        assert max(observed,key=lambda d:prices[d][1])==row["date"]
+    for p in x["peaks"]:
+        i=dates.index(p["date"])
+        path=[prices[d][1] for d in dates[i+1:i+61]]
+        peak=prices[p["date"]][1]
+        assert len(path)==60 and max(path[:20])<peak and min(path)<=peak*.85+1e-9
+        assert abs(min(path)/peak-1-p["drop"])<1e-6
+    for rule,series in x["rules"].items():
+        count=wins=0
+        for e in series["events"]:
+            signal=e["signal"]
+            if not e["exit"]:
+                assert signal==dates[-1] and not e["windows"]
+                continue
+            i=dates.index(e["exit"])
+            assert db["cal"][db["cal"].index(e["exit"])-1]==signal
+            opening=prices[e["exit"]][0]
+            if rule=="E008":
+                prefix=[prices[t][1] for t in db["cal"] if t<=signal and t in prices]
+                assert prefix[-1]<=.92*max(prefix[-60:])+1e-8
+                assert prefix[-1]*20<sum(prefix[-20:]) and prefix[-2]*20<sum(prefix[-21:-1])
+            if rule=="P0.1":
+                assert i-dates.index(e["entry"])==120
+            for h in (5,20,60,120,240):
+                span=dates[i:i+h]
+                w=e["windows"].get(str(h))
+                if len(span)<h:
+                    assert w is None
+                    continue
+                avoided=(opening*.999*.999-prices[span[-1]][1])/opening
+                assert abs(avoided-w["edge"])<1e-6 and w["good"]==(avoided>0)
+                if h==60:
+                    count+=1
+                    wins+=int(avoided>0)
+        assert (count,wins)==(series["summary"]["n"],series["summary"]["wins"])
+    print("Verified dates and net returns",code,len(dates),len(x["peaks"]))
+
 def run():
     db=open_cache()
     if not db.get('prices'):
@@ -23,6 +68,7 @@ def run():
             print("Audit method",method,json.dumps({k:v for k,v in r.items() if k!="horizons"}))
         for code in report["sellSectors"]:
             x=json.loads((Path(tmp)/("study-exits-"+code+".json")).read_text())
+            verify_exit_prices(db,code,x)
             print("Audit peaks",code,x["high"],[(p["date"],p["drop"],list(p["hits"])) for p in x["peaks"]])
             if not x["available"]:
                 continue

@@ -24,7 +24,7 @@ jobs:
           path: .private/market.bin
           key: radar-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: radar-v1-
-      - name: Recompute annual highs and aggregate diagnostics without API calls or writes
+      - name: Independently verify annual highs, execution dates and return windows without API calls or writes
         run: PYTHONPATH=. python -u tests/audit_exits.py
         env:
           TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
