@@ -96,3 +96,9 @@ class ExitTests(unittest.TestCase):
         self.assertEqual(agg["pendingNoProfit"],1)
         self.assertEqual(agg["firstBy"]["20"],dict(n=1,wins=1))
         self.assertEqual(agg["fixed"]["20"]["wins"],0)
+
+    def test_open_entry_has_no_exit_on_purchase_day(self):
+        from radar.profit import analyze
+        t=analyze(["20261214","20261215"],[90.,100.],1,"20261214")
+        self.assertFalse(t["complete"])
+        self.assertEqual((t["observed"],t["positive"],t["ranges"],t["best"]),(0,0,[],None))

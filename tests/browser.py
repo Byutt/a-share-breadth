@@ -19,5 +19,34 @@ with sync_playwright() as pw:
     p.wait_for_selector('#chart svg',timeout=3000)
     p.select_option('#test','MA60')
     assert 'MA60' in p.locator('#chart').inner_text()
+   p.wait_for_selector('#sellDetail table',timeout=5000)
+   assert p.locator('#sellName').inner_text() == p.locator('#selected').inner_text()
+   assert '逐年最高收盘日' in p.locator('#sellDetail').inner_text()
+   if not p.locator('#sellRule').is_disabled():
+    p.select_option('#sellRule','P0.1')
+    assert 'P0.1 到期' in p.locator('#sellDetail').inner_text()
+    p.select_option('#sellRule','E008')
+    assert '暂离 60 日的代价' in p.locator('#sellDetail').inner_text()
+   assert p.evaluate('document.body.scrollWidth') <= w+1
+  p.select_option('#sellSector','931688.CSI')
+  p.wait_for_selector('#sellDetail table',timeout=5000)
+  assert '缺少开盘价' in p.locator('#sellDetail').inner_text()
+  assert p.locator('#sellRule').is_disabled()
+  p.select_option('#sellSector','000688.SH')
+  p.wait_for_selector('#sellDetail table',timeout=5000)
+  assert '科创50' in p.locator('#sellName').inner_text()
+  assert p.locator('#sellAll table').first.locator('tbody tr').count()==4
+  p.wait_for_selector('#profitMap details')
+  assert p.locator('#profitMap details').count()>=10
+  p.locator('#profitMap summary').first.click()
+  assert '净收益' in p.locator('#profitMap details').first.inner_text()
+  p.select_option('#profitSource','anchors')
+  p.wait_for_selector('#profitMap details')
+  assert p.locator('#profitMap details').count()>=8
+  p.select_option('#profitScope','current')
+  p.wait_for_selector('#profitMap details')
+  assert p.locator('#profitMap details').count()==2
+  assert p.evaluate('document.body.scrollWidth') <= w+1
+  print('Verified exit dashboard',w)
   assert not errors,errors
   p.close()

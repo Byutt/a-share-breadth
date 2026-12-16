@@ -63,8 +63,121 @@ function draw(){
  chart('val',[[study.percentiles,'#5ce0ca','过去三年分位']],true);
  chart('scores',[[Object.keys(ledger).sort().map(d=>[d,ledger[d].rows[sector.code]?.models[model].score==null?null:ledger[d].rows[sector.code].models[model].score/100]),'#5ce0ca',model]],true)
 }
+const profitCache=new Map();
+let profitRequest=0;
+function exitFeed(code){
+ if(!profitCache.has(code))profitCache.set(code,read('study-exits-'+code).then(x=>{
+  if(x.code!==code||x.asof!==data.asof)throw Error('stale');
+  return x
+ }).catch(e=>{profitCache.delete(code);throw e}));
+ return profitCache.get(code)
+}
+function band(entry,title){
+ const p=entry,first=p.first,best=p.best;
+ const ranges=p.ranges.map(([l,r,a,b])=>[l===r?'第 '+l+' 天':l+' 至 '+r+' 天',date(a),date(b),r-l+1]);
+ const tag=first?'第 '+first.day+' 天首次盈利':p.complete?'未出现盈利':'尚未盈利';
+ const bars=p.ranges.map(([l,r])=>'<i style="left:'+((l-1)*100/240)+'%;width:'+((r-l+1)*100/240)+'%"></i>').join('');
+ return '<details><summary><div class="row"><b>'+title+' · '+date(p.entry)+' 买入</b><strong>'+tag+'</strong></div><div class="track"><i class="obs" style="width:'+p.observed*100/240+'%"></i>'+bars+'</div><div class="row"><small>盈利 '+p.positive+' / 已观察 '+p.observed+' 天</small><small>'+(best?'观察期最高 '+pct(best.net)+' · 第 '+best.day+' 天':'等待下一开盘')+'</small></div></summary><p>信号 '+date(p.signal)+'　首次盈利 '+date(first?.date)+'　最后一次盈利 '+date(p.last?.date)+'　观察期最高 '+date(best?.date)+'</p>'+
+ table(['持有期',...['5','20','60','120','240'].map(h=>h+' 日')],[['净收益',...[5,20,60,120,240].map(h=>pct(p.fixed[h]))]])+
+ (ranges.length?table(['盈利区间','首日','末日','天数'],ranges):empty('已观察区间内无正净收益'))+'</details>'
+}
+async function drawProfits(){
+ const seq=++profitRequest,k=el('profitSource').value,all=el('profitScope').value==='all';
+ const summary=review?.asof===data.asof?review.profitWindows?.[k]:null;
+ const note={anchors:'两个指定日期按各板块分别模拟，独立于模型触发。',signals:'价格条件满足后间隔至少 20 个交易日取样，可能仍在原持仓期。','P0.1':'只取 P0.1 按持仓限制实际模拟的入场，含未平仓。',PE:'低估值策略仅覆盖估值历史达标的区间。'}[k];
+ html('profitStats',summary?'<p>跨板块 · '+note+' '+summary.n+' 笔来自 '+summary.signals+' 个信号日，满 240 日有 '+summary.complete+' 笔。</p>'+
+ table(['持有期','期内曾盈利','到期仍盈利','到期收益中位数','240 日完整组到期盈利'],Object.entries(summary.fixed).map(([h,v])=>[h+' 日',ratio(summary.firstBy[h].wins,v.n),ratio(v.wins,v.n),pct(v.median),ratio(summary.balanced[h].wins,summary.balanced[h].n)]))+
+ '<p>各行仅纳入满该期限的样本，最后一列始终用同一批满 240 日的样本。未成熟不按亏损处理。</p>':empty('暂无对应汇总'));
+ html('profitMap',empty('核对入场日期…'));
+ try{
+  const selected=all?data.sectors.filter(s=>!s.error&&!s.unavailable):[sector];
+  const groups=await Promise.all(selected.map(async s=>{
+   if(s.error||s.unavailable)return [];
+   const x=await exitFeed(s.code);
+   if(!x.profit)throw Error('no profit feed');
+   return (x.profit[k]||[]).map(p=>[p,s.name])
+  }));
+  if(seq!==profitRequest)return;
+  const entries=groups.flat().sort((a,b)=>b[0].entry.localeCompare(a[0].entry));
+  html('profitMap',entries.length?'<p class="legend"><span>盈利</span><span>未盈利</span><span>尚未观察</span></p><div class="scale"><span>买入</span><span>60</span><span>120</span><span>180</span><span>240 天</span></div><div class="profitList">'+entries.map(([p,n])=>band(p,n)).join('')+'</div>':empty(sector.unavailable&&!all?'仅有收盘价，无开盘模拟。':'所选范围没有可核验的入场。'))
+ }catch{if(seq===profitRequest)html('profitMap',empty('数据批次不完整，暂不显示逐笔结果。'))}
+}
+
+let exits=null;
+const exitNames={'E008':'E008 回撤预警','P0.1':'P0.1 到期','MA60':'MA60 离场','PE':'低估值离场'};
+const edge=x=>Number.isFinite(x)?'<span class="'+(x>0?'edgePos':'edgeNeg')+'">'+(x>0?'+':'')+num(x*100,2)+'</span>':'—';
+const ratio=(n,d)=>d?n+' / '+d:'—';
+function sellOverview(){
+ const r=review?.asof===data.asof?review:null;
+ if(!r?.sellAudit){html('sellAll',empty('跨板块复核尚未同步'));return}
+ const a=r.sellChecks, b=a?.overlays,f=r.sellForward?.horizons?.[60];
+ const hindsight=a?'<details><summary>事后最高点与预警覆盖</summary>'+table(['高点定义','次日卖出占优 / 样本','P0.1 命中','MA60 命中','E008 命中'],[['区间最高',a.highest],['逐年最高',a.years],['逐年最高 · 完整五年',a.fullYears],['阶段高点',a.peaks]].map(([n,m])=>[n,ratio(m.wins,m.n),m.hits['P0.1'],m.hits.MA60,m.hits.E008]))+'<p>次日卖出占优是假设预先知道高点的结果。右侧三列独立核对规则是否及时发出信号。相同日期的多个板块各计一次。</p></details>':'';
+ const spans='<details><summary>卖出后 5 至 240 日的有效率</summary>'+table(['观察期',...Object.keys(r.sellAudit).map(k=>exitNames[k])],[5,20,60,120,240].map(h=>[h+' 日',...Object.values(r.sellAudit).map(t=>{const v=t.horizons[h];return pct(v.rate)+' · '+ratio(v.wins,v.n)})]))+'</details>';
+
+ const head=a?grid([['可执行板块',b.n+' / 9'],['E008 命中阶段高点',ratio(a.peaks.hits.E008,a.peaks.n)],['E008 命中年度高点',ratio(a.years.hits.E008,a.years.n)],['E008 减小回撤',ratio(b.smallerDrawdown,b.n)],['E008 跑赢持有',ratio(b.outperform,b.n)],['提前退出改善',ratio(a.paired.improved,a.paired.n)] ]):'';
+ html('sellAll',head+table(['规则','有效 / 成熟','有效率','平均优势¹','中位优势¹','未成熟','命中高点','去重后有效','完整五年有效'],Object.entries(r.sellAudit).map(([k,t])=>[
+  exitNames[k],ratio(t.wins,t.n),pct(t.rate),edge(t.meanEdge),edge(t.medianEdge),t.pending,ratio(t.hits,t.eligible),ratio(t.clusterWins,t.clusters),ratio(t.fullWindow.wins,t.fullWindow.n)
+ ]))+(f?'<p class="amber">E008 前瞻留档自 '+date(r.sellForward.firstEligible)+' 起 · 已成熟 '+f.n+' 次 · 未成熟 '+f.pending+' 次 · 有效率 '+pct(f.rate)+'。上表只列历史回测。</p>':'')+'<p>¹ 优势单位为百分点。完整五年只统计该规则有完整窗口的板块。去重按同日均值取样，之后跳过 59 个交易日。提前退出仅比较 P0.1 相同入场且遇到预警的交易。</p>'+hindsight+spans)
+}
+function widthDraw(){
+ if(!exits)return;
+ chart('widthPlot',[['#5ce0ca','MA20'],['#e8ae64','MA60']].map(([color,label],i)=>[exits.width.map(v=>[v[0],v[i+1]]),color,label+' 上方占比']),true)
+}
+function exitDraw(){
+ const x=exits,k=el('sellRule').value;
+ if(!x)return;
+ const r=x.rules[k],z=r?.summary;
+ function hit(p){
+  if(!r||p.mature===false||p.date<r.start)return '—';
+  const m=p.hits[k];return m?date(m.date)+' ('+(m.lag>0?'+':'')+m.lag+'日)':'未命中'
+ }
+ let out=grid([['区间起点',date(x.start)],['最高收盘日',date(x.high)],['距最高收盘',pct(x.sinceHigh)],['阶段高点',x.peaks.length],['规则命中',r?ratio(r.hits,r.peaks):'—'],['60 日有效',r?ratio(z.wins,z.n):'—']]);
+ if(x.highMature&&r&&x.highest&&x.high>=r.start){
+  out+='<p>区间最高点附近 · '+hit(x.highest)+'　随后 60 日最低跌幅 '+pct(x.highest.drop)+'　若次日退出，净优势 '+edge(x.highest.hindsight?.edge)+' 个百分点</p>'
+ }
+ if(!r)out+=empty('缺少开盘价，只复盘收盘高点。');
+ if(r){
+  out+='<p>'+exitNames[k]+' · '+date(r.start)+' 起。'+(k==='E008'?'距 60 日高点回撤至少 8%，连续两日收于 MA20 下方。条件首次成立才触发，60 日内去重。':'按原策略已模拟平仓的日期观察。')+'</p>';
+  out+=table(['卖出后','有效 / 成熟','有效率','平均优势¹','中位优势¹','未成熟'],Object.entries(r.byHorizon).map(([h,m])=>[h+' 日',ratio(m.wins,m.n),pct(m.rate),edge(m.meanEdge),edge(m.medianEdge),m.pending]),'60 日');
+  if(k==='E008')out+='<h3>暂离 60 日的代价</h3>'+table(['策略','累计收益','年化','最大回撤','夏普'],[['退出后买回',x.overlay],['持续持有',x.hold]].map(([n,v])=>[n,pct(v.total),pct(v.cagr),pct(v.drawdown),num(v.sharpe,2)]))+'<p>相同起点。预警次日开盘卖出，第 60 日收盘买回。每次交易计费。任意交易日卖出后 60 日占优的样本比例为 '+pct(x.always.rate)+'。</p>';
+  out+='<h3>模拟退出明细</h3>'+(r.events.length?table(['信号日','卖出日','60 日结果','优势¹','持有收益','期间最低²','期间最高²','原交易净收益'],[...r.events].reverse().map(e=>{
+   const w=e.windows[60];return [date(e.signal),e.exit?date(e.exit):'待开盘',w?(w.good?'有效':'持有更优或持平'):'未成熟',edge(w?.edge),pct(w?.hold),pct(e.worst),pct(e.best),pct(e.trade)]
+  }))+ '<p>² 卖出后 60 日内最低、最高收盘相对卖出开盘的变化。独立预警不计算原交易收益。</p>':empty('本期没有模拟退出。'));
+ }
+ out+='<h3>逐年最高收盘日 · 事后核对</h3>'+table(['最高日','样本天数','规则退出','60 日内低点跌幅','假设次日退出优势¹'],x.years.map(p=>[date(p.date),p.sessions,hit(p),pct(p.drop),p.mature?edge(p.hindsight?.edge):'未成熟']));
+ out+='<h3>跌幅至少 15% 的阶段高点</h3>'+table(['高点','随后低点','跌幅','规则退出','退出距高点','假设次日退出优势¹'],x.peaks.map(p=>[date(p.date),date(p.low),pct(p.drop),hit(p),pct(p.hits[k]?.gap),edge(p.hindsight?.edge)]));
+ out+='<p>阶段高点创近 60 日收盘新高，此后 20 日未再触及，随后 60 日内至少跌 15%，间隔至少 60 日。高点前 5 日至后 10 日退出且不晚于低点算命中。年度只取有行情的部分。高点均需事后确认，无法预知。未持仓也可能错过高点。</p>';
+ if(x.paired?.length)out+='<details><summary>相同买入日 · 提前退出与持满 120 日</summary>'+table(['入场','原退出日','试验退出日','原净收益','试验净收益','变化¹'],x.paired.map(p=>[date(p.entry),date(p.scheduled),date(p.actual),pct(p.baseline),pct(p.alternative),edge(p.delta)]))+'</details>';
+ if(r&&review?.asof===data.asof){
+  const stress=review.sellAudit?.[k]?.costSensitivity;
+  if(stress)out+='<details><summary>成本敏感性 · 跨板块汇总</summary>'+table(['单边成本','有效 / 成熟','平均优势¹'],stress.map(t=>[num(t.fee*100,2)+'%',ratio(t.wins,t.n),edge(t.meanEdge)]))+'</details>';
+ }
+ html('sellDetail',out)
+}
+async function loadExits(s,id){
+ exits=null;el('sellSector').value=s.code;el('sellName').textContent=s.name;
+ const rule=el('sellRule'),saved=rule.value;
+ rule.disabled=true;
+ for(const k of ['widthPlot','anchorWidth','context','sellDetail'])html(k,'');
+ if(s.error){html('sellDetail',empty(s.error));return}
+ html('sellDetail',empty('核对卖点批次…'));
+ try{
+  const x=await exitFeed(s.code);
+  if(id!==nonce)return;
+  if(x.asof!==data.asof||x.code!==s.code)throw Error('stale');
+  exits=x;
+  html('sellRule',Object.keys(exitNames).filter(k=>x.rules[k]).map(k=>'<option value="'+k+'">'+exitNames[k]+'</option>').join('')||'<option>仅收盘</option>');
+  rule.disabled=!x.available;rule.value=x.rules[saved]?saved:x.available?'E008':'仅收盘';
+  exitDraw();widthDraw();
+  const a=review?.asof===x.asof?review.diagnostics[s.code]?.anchors:null;
+  if(a)html('anchorWidth',table(['MA20 上方占比','前 5 日','当日','后 5 日'],Object.entries(a).map(([d,v])=>[date(d),...v.map(pct)])));
+  const c=s.context||{};
+  html('context','<h3>辅助观测 · 不计入正式评分</h3>'+grid([['SHIBOR 20 日变化',num(c.changeBP,2)+(c.changeBP==null?'':' bp')],['近 30 日回购预案权重',pct(c.planShare)],['此前 30 日',pct(c.previousShare)],['流动性代理',num(c.macro)],['回购代理',num(c.catalyst)],['六维试算 V2',num(c.shadowV2)]])+'<p>利率取前一交易日 1 周和 3 个月期限均值。回购按已有预案的成分权重去重统计。六维试算要求输入齐全，仅供敏感性研究。</p>')
+ }catch{if(id===nonce){exits=null;html('sellDetail',empty('卖点批次缺失或不一致，请稍后刷新。'))}}
+}
+
 async function select(s){
- sector=s;study=null;const id=++nonce;overview();
+ sector=s;study=null;const id=++nonce;overview();loadExits(s,id);drawProfits();
  el('selected').textContent=s.name;el('code').textContent=s.code+' · '+date(s.live)+' 发布';
  for(const k of ['stats','span','val','scores','events','fold','compare'])html(k,'');
  html('chart',empty(s.error||'加载研究结果…'));
@@ -92,6 +205,11 @@ async function init(){
  el('test').onchange=draw;el('model').onchange=()=>{model=el('model').value;select(sector)};
  html('exp',Object.entries(data.experiments).map(([k,v])=>{const t=review?.asof===data.asof?review?.experiments?.[k]:null;return '<p>'+k+' · '+v+(t?'　'+t.status+' · '+t.samples+' 例':'')+'</p>'}).join(''));
  html('footer','数据来自 Tushare 中转 · 计算时间 '+data.generated.replace('T',' ')+' · 宽度缓存 '+data.marketDays+' 日<br>仅作模型研究，信号不代表收益概率。算力、计算机、通信使用主题代理指数。 <a href="https://github.com/Byutt/a-share-breadth/blob/main/radar/README.md">研究口径</a> · <a href="data/radar.json">聚合数据</a>');
- await select(data.sectors[0]);window.addEventListener('resize',draw)
+ html('sellSector',data.sectors.map(s=>'<option value="'+s.code+'">'+s.name+'</option>').join(''));
+ el('sellSector').onchange=async()=>{const s=data.sectors.find(s=>s.code===el('sellSector').value);await select(s);if(s===sector)el('sell').scrollIntoView()};
+ el('profitSource').onchange=drawProfits;el('profitScope').onchange=drawProfits;
+ el('sellRule').onchange=exitDraw;sellOverview();
+ await select(data.sectors[0]);window.addEventListener('resize',()=>{draw();widthDraw()});
+ if(['#sell','#profit'].includes(location.hash))el(location.hash.slice(1)).scrollIntoView()
 }
 init().catch(()=>el('notice').textContent='暂时无法核对聚合数据，请稍后刷新。未使用任何演示数据。')

@@ -8,7 +8,7 @@
 <script src="radar.js" defer></script>
 </head>
 <body>
-<header><div class="wrap bar"><a href="index.html" class="brand"><i></i> BREADTH <em>LAB</em></a><nav><a href="index.html">市场宽度</a><a href="#research">回测</a><a href="#lab">实验室</a></nav></div></header>
+<header><div class="wrap bar"><a href="index.html" class="brand"><i></i> BREADTH <em>LAB</em></a><nav><a href="index.html">市场宽度</a><a href="#research">回测</a><a href="#sell">卖点</a><a href="#lab">实验室</a></nav></div></header>
 <main class="wrap">
 <section class="heading"><div><small>RESEARCH &nbsp; / &nbsp; A-SHARES</small><h1>科技买点雷达</h1></div><div class="date"><small>行情截至</small><strong id="asof">—</strong></div></section>
 <aside id="notice" role="status">正在核对最新研究批次…</aside>
@@ -22,6 +22,19 @@
 <p>单边成本 0.1% · 开盘模拟成交 · 现金收益为零 · 指数价格收益，未计分红与 ETF 跟踪误差。胜率仅统计平仓交易。向左滑动查看全部指标。</p></section>
 <section class="pair"><article class="card"><h3>估值分位 · PE-TTM</h3><div id="val"></div></article><article class="card"><h3>每日综合评分</h3><div id="scores"></div></article></section>
 <section class="card"><h3>历史窗口与信号复盘</h3><div id="events"></div></section>
+<div class="title" id="sell"><h2>卖点复核</h2><label>板块 <select id="sellSector"></select></label></div>
+<section class="card"><h3>跨板块 · 卖出后是否优于持有</h3><div id="sellAll"></div>
+<p>计入卖出与买回各 0.1% 成本，现金收益为零。60 日净优势为正记作有效。样本含较短区间，同期信号可能相关。选股、择时研究均不构成交易建议。</p></section>
+<section id="profit" class="card exitCard">
+<div class="row"><h3>买入后何时卖出能盈利</h3><label>买点 <select id="profitSource"><option value="P0.1">P0.1 模拟入场</option><option value="anchors">指定历史窗口</option><option value="signals">价格条件触发</option><option value="PE">低估值策略</option></select></label></div>
+<div id="profitStats"></div>
+<div class="row"><h3>逐笔盈利区间</h3><label>范围 <select id="profitScope"><option value="all">全部板块</option><option value="current">当前板块</option></select></label></div>
+<div id="profitMap" aria-live="polite"></div>
+<p>信号下一交易日开盘买入，第 1 天代表买入后的首个交易日开盘卖出。双边各扣 0.1%。第 120 天后为延长持有假设。点击单笔可核对所有日期。事后最高收益不能预知。</p>
+</section>
+<section class="card exitCard"><div class="row"><h3 id="sellName"></h3><label>规则 <select id="sellRule"></select></label></div>
+<div id="sellDetail" aria-live="polite"></div></section>
+<section class="card exitCard"><h3>成分股宽度与指定窗口</h3><div id="widthPlot"></div><div id="anchorWidth"></div><div id="context"></div></section>
 <div class="title" id="lab"><h2>模型实验室</h2><small id="version"></small></div>
 <section class="card"><h3>正式基准 V1 &nbsp; / &nbsp; 挑战者 V2</h3><div id="compare"></div><div id="fold"></div><details><summary>候选实验 · 尚未通过独立样本验证</summary><div id="exp"></div></details></section>
 </div>
