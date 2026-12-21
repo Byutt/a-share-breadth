@@ -1,7 +1,7 @@
 {
   "version": 1,
   "source": "Tushare relay / daily",
-  "updated_at": "2026-12-19T01:40:37+08:00",
+  "updated_at": "2026-12-22T03:48:01+08:00",
   "records": [
     {
       "trade_date": "20260915",
@@ -1262,6 +1262,26 @@
       "adr": 43.77348,
       "trin_volume": 0.62678,
       "trin_amount": 0.83729
+    },
+    {
+      "trade_date": "20261221",
+      "total": 5575,
+      "up": 4714,
+      "down": 777,
+      "flat": 84,
+      "up_volume": 724401720.73,
+      "down_volume": 212519790.46,
+      "flat_volume": 23429902.44,
+      "up_amount": 998409175487.71,
+      "down_amount": 361376535127.39,
+      "flat_amount": 8671234549.82,
+      "total_volume": 960351413.63,
+      "total_amount": 1368456945164.92,
+      "up_ratio": 84.5561,
+      "down_ratio": 13.9372,
+      "adr": 606.69241,
+      "trin_volume": 1.77987,
+      "trin_amount": 2.19594
     }
   ]
 }
